@@ -93,9 +93,9 @@ def download_song(data: dict):
 
 # ─── Lyrics ──────────────────────────────────────────────
 @app.get("/lyrics")
-def fetch_lyrics(artist: str, title: str, video_id: str = None):
+def fetch_lyrics(artist: str, title: str, video_id: str = None, duration: float = None):
     try:
-        return get_lyrics(artist, title, video_id)
+        return get_lyrics(artist, title, video_id, duration=duration)
     except HTTPException:
         raise
     except Exception as e:
@@ -110,8 +110,13 @@ def separate_song(data: dict, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=400, detail="video_id required")
 
     karaoke_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_karaoke.mp3")
+    vocals_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_vocals.mp3")
     if os.path.exists(karaoke_file):
-        return {"status": "cached", "karaoke": f"{video_id}_karaoke.mp3"}
+        return {
+            "status": "cached",
+            "karaoke": f"{video_id}_karaoke.mp3",
+            "vocals": f"{video_id}_vocals.mp3" if os.path.exists(vocals_file) else None,
+        }
 
     existing = separation_status.get(video_id)
     if existing and existing.get("status") == "processing":
@@ -125,8 +130,13 @@ def separate_song(data: dict, background_tasks: BackgroundTasks):
 @app.get("/separate/status/{video_id}")
 def separation_status_check(video_id: str):
     karaoke_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_karaoke.mp3")
+    vocals_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_vocals.mp3")
     if os.path.exists(karaoke_file):
-        return {"status": "done", "karaoke": f"{video_id}_karaoke.mp3"}
+        return {
+            "status": "done",
+            "karaoke": f"{video_id}_karaoke.mp3",
+            "vocals": f"{video_id}_vocals.mp3" if os.path.exists(vocals_file) else None,
+        }
     return separation_status.get(video_id, {"status": "not_started"})
 
 
@@ -142,11 +152,12 @@ def run_separation(video_id: str):
 @app.post("/transcribe")
 def transcribe_song(data: dict, background_tasks: BackgroundTasks):
     video_id = data.get("video_id")
+    force = bool(data.get("force", False))
     if not video_id:
         raise HTTPException(status_code=400, detail="video_id required")
 
     cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
-    if os.path.exists(cache_file):
+    if not force and os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
             return {"status": "done", **json.load(f)}
 
@@ -155,22 +166,25 @@ def transcribe_song(data: dict, background_tasks: BackgroundTasks):
         return existing
 
     transcription_status[video_id] = {"status": "processing"}
-    background_tasks.add_task(run_transcription, video_id)
+    background_tasks.add_task(run_transcription, video_id, force)
     return {"status": "processing"}
 
 
 @app.get("/transcribe/status/{video_id}")
 def transcription_status_check(video_id: str):
+    existing = transcription_status.get(video_id)
+    if existing and existing.get("status") == "processing":
+        return existing
     cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
     if os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
             return {"status": "done", **json.load(f)}
-    return transcription_status.get(video_id, {"status": "not_started"})
+    return existing or {"status": "not_started"}
 
 
-def run_transcription(video_id: str):
+def run_transcription(video_id: str, force: bool = False):
     try:
-        result = transcribe_audio(video_id)
+        result = transcribe_audio(video_id, force=force)
         transcription_status[video_id] = {"status": "done", **result}
     except Exception as e:
         transcription_status[video_id] = {"status": "error", "detail": str(e)}
@@ -183,11 +197,14 @@ def pitch_audio(data: dict):
         video_id = data.get("video_id")
         semitones = int(data.get("semitones", 0))
         use_karaoke = bool(data.get("use_karaoke", False))
+        track = data.get("track")
         if not video_id:
             raise HTTPException(status_code=400, detail="video_id required")
         if semitones < -6 or semitones > 6:
             raise HTTPException(status_code=400, detail="semitones must be between -6 and 6")
-        return shift_pitch(video_id, semitones, use_karaoke)
+        if track is not None and track not in ("original", "karaoke", "vocals"):
+            raise HTTPException(status_code=400, detail="track must be original, karaoke, or vocals")
+        return shift_pitch(video_id, semitones, use_karaoke=use_karaoke, track=track)
     except HTTPException:
         raise
     except Exception as e:

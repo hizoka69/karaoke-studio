@@ -1,15 +1,25 @@
 import { useState, useEffect } from "react";
 import { API } from "./api";
 
+function cleanYoutubeTitle(raw) {
+  return (raw || "")
+    .replace(/[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visualizer)|video\s*oficial|audio\s*oficial|clip\s*oficial|videoclip(?:\s*oficial)?|letra(?:\s*\/\s*lyrics)?|lyrics?(?:\s*video)?|con\s*letra|visualizer|hd|4k|hq|audio|video|mv)\s*[\)\]\}]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function parseSongMeta(song, fromHistory = false) {
-  let artist = song.parsed_artist || song.channel || "";
+  let artist = (song.parsed_artist || song.channel || "").replace(/\s*-\s*topic$/i, "").trim();
   let title = song.parsed_title || song.title || "";
 
   if (!fromHistory && song.title) {
-    const match = song.title.match(/^(.+?)\s[-–]\s(.+?)(?:\s[\(\[].+)?$/);
+    const cleaned = cleanYoutubeTitle(song.title);
+    const match = cleaned.match(/^(.+?)\s(?:--|-|–|—|\|)\s(.+?)$/);
     if (match) {
       artist = match[1].trim();
-      title = match[2].trim();
+      title = cleanYoutubeTitle(match[2]);
+    } else {
+      title = cleaned;
     }
   }
   return { artist, title };
@@ -67,8 +77,9 @@ function SongMenu({ song, onClose }) {
         }).catch(() => {});
       }
 
-      // 4. Check lyrics using parsed artist & title - only run Whisper if no lyrics found
-      fetch(`${API}/lyrics?artist=${encodeURIComponent(parsed_artist)}&title=${encodeURIComponent(parsed_title)}&video_id=${encodeURIComponent(song.video_id)}`)
+      // 4. Check lyrics using parsed artist, title & duration - only run Whisper if no lyrics found
+      const durParam = song.duration ? `&duration=${encodeURIComponent(song.duration)}` : "";
+      fetch(`${API}/lyrics?artist=${encodeURIComponent(parsed_artist)}&title=${encodeURIComponent(parsed_title)}&video_id=${encodeURIComponent(song.video_id)}${durParam}`)
         .then(r => (r.ok ? r.json() : null))
         .then(data => {
           if (data && (!data.found || (!data.synced && !data.lines?.length))) {
