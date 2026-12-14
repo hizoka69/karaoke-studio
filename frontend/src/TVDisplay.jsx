@@ -1,0 +1,102 @@
+import { useState, useEffect } from "react";
+
+export default function TVDisplay() {
+  const [state, setState] = useState(null);
+  const [showNext, setShowNext] = useState(false);
+
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.onSongData(songData => setState(songData));
+    window.electronAPI.onSyncState(syncedState => {
+      setState(prev => prev ? { ...prev, ...syncedState } : syncedState);
+    });
+  }, []);
+
+  // Show next song notification when it changes
+  useEffect(() => {
+    if (!state?.nextSong) return;
+    setShowNext(true);
+    const timer = setTimeout(() => setShowNext(false), 6000);
+    return () => clearTimeout(timer);
+  }, [state?.nextSong?.video_id]);
+
+  const { activeLine, lines, song, singerName, nextSong } = state || {};
+
+  const getVisibleLines = () => {
+    if (!lines?.length) return [];
+    const start = Math.max(0, activeLine - 1);
+    const end = Math.min(lines.length - 1, activeLine + 3);
+    return lines.slice(start, end + 1).map((line, i) => ({
+      ...line, relIndex: start + i - activeLine
+    }));
+  };
+
+  const announcement = singerName
+    ? `${singerName} canta ${song?.parsed_title} de ${song?.parsed_artist}`
+    : `${song?.parsed_title} — ${song?.parsed_artist}`;
+
+  if (!state || !song) {
+    return (
+      <div className="tv-stage">
+        <div className="tv-waiting">
+          <div className="tv-logo">
+            <span>🎤</span>
+            <h1>KARAOKE STUDIO</h1>
+            <p>BY HIZOKA</p>
+          </div>
+          <p className="tv-waiting-text">Esperando canción...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="tv-stage">
+      {song?.thumbnail && (
+        <div className="tv-bg">
+          <img src={song.thumbnail} alt="" className="karaoke-thumb-bg" />
+          <div className="karaoke-overlay" />
+        </div>
+      )}
+
+      <div className="tv-lyrics">
+        {lines?.length > 0 ? (
+          <div className="karaoke-lines-wrap" key={activeLine}>
+            {getVisibleLines().map((line, i) => (
+              <div
+                key={`${activeLine}-${i}`}
+                className={`karaoke-line tv-karaoke-line ${
+                  line.relIndex === 0 ? "karaoke-line-active" :
+                  line.relIndex < 0 ? "karaoke-line-past" : "karaoke-line-future"
+                }`}
+                style={{
+                  "--dist": Math.abs(line.relIndex),
+                  "--delay": `${i * 0.06}s`
+                }}
+              >
+                {line.text || "♪"}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="karaoke-no-lyrics">🎤 Sin letra sincronizada</div>
+        )}
+      </div>
+
+      {/* Next song notification */}
+      {showNext && nextSong && (
+        <div className="tv-next-toast">
+          <span className="tv-next-toast-label">A continuación</span>
+          <span className="tv-next-toast-song">
+            {nextSong.singer ? `👤 ${nextSong.singer} — ` : ""}{nextSong.parsed_title || nextSong.title}
+          </span>
+        </div>
+      )}
+
+      <div className="tv-footer">
+        <span className="tv-song-title">{announcement}</span>
+        <span className="tv-watermark">KARAOKE STUDIO BY HIZOKA</span>
+      </div>
+    </div>
+  );
+}

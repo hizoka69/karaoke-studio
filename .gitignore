@@ -1,0 +1,29 @@
+# Entornos Python y binarios pesados
+backend/python-embed/
+backend/venv312/
+backend/venv/
+backend/.venv/
+backend/__pycache__/
+backend/build/
+backend/dist/
+backend/ffmpeg.exe
+backend/get-pip.py
+*.pyc
+*.pyo
+*.exe
+
+# Caché local (MP3s, letras descargadas e historial personal)
+cache/
+
+# Frontend builds y dependencias
+frontend/node_modules/
+frontend/dist/
+frontend/dist-electron/
+
+# Empaquetados y sistema
+*.zip
+*.mp3
+*.wav
+.env
+.DS_Store
+Thumbs.db

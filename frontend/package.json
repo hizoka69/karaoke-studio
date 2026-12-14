@@ -1,0 +1,67 @@
+{
+  "name": "karaoke-studio",
+  "version": "1.0.0",
+  "description": "Karaoke Studio by Hizoka",
+  "author": "Hizoka",
+  "private": true,
+  "main": "electron.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "electron:dev": "electron .",
+    "electron:build": "vite build && electron-builder build --win --dir"
+  },
+  "dependencies": {
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.0",
+    "vite": "^5.3.0",
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.0"
+  },
+  "build": {
+    "appId": "com.hizoka.karaokestudio",
+    "productName": "Karaoke Studio",
+    "icon": "public/icon.ico",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "win": {
+      "target": "dir",
+      "icon": "public/icon.ico",
+      "publisherName": "Hizoka",
+      "legalTrademarks": "Hizoka"
+    },
+    "extraFiles": [
+      {
+        "from": "preload.js",
+        "to": "preload.js"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!__pycache__/**",
+          "!dist/**",
+          "!*.pyc",
+          "!build/**",
+          "!venv312/**"
+        ]
+      },
+      {
+        "from": "../cache",
+        "to": "cache",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "npmRebuild": false
+  }
+}
