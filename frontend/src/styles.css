@@ -891,6 +891,12 @@ body {
   border: 1px solid rgba(124, 58, 237, 0.4);
 }
 
+.badge-aligned {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
 /* ─── Historial ──────────────────────────────── */
 .history-section { width: 100%; animation: fadeIn 0.4s ease; }
 
