@@ -84,14 +84,18 @@ export async function loadSettingsFromBackend() {
 export default function Settings({ onClose, onSettingsChange }) {
   const [settings, setSettings] = useState(loadSettings());
   const [cacheInfo, setCacheInfo] = useState(null);
+  const [systemInfo, setSystemInfo] = useState(null);
   const [clearing, setClearing] = useState(false);
   const [clearStatus, setClearStatus] = useState(null); // null | "ok" | "error"
+  const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
+  const [ytDlpStatus, setYtDlpStatus] = useState(null); // null | { ok, text }
 
   const isElectron = Boolean(window.electronAPI?.setWindowMode);
 
   useEffect(() => {
     applySettings(settings);
     fetchCacheInfo();
+    fetchSystemInfo();
   }, []);
 
   const fetchCacheInfo = async () => {
@@ -102,6 +106,33 @@ export default function Settings({ onClose, onSettingsChange }) {
       const count = data.songs?.length || 0;
       setCacheInfo({ count });
     } catch {}
+  };
+
+  const fetchSystemInfo = async () => {
+    try {
+      const res = await fetch(`${API}/system/info`);
+      if (!res.ok) return;
+      setSystemInfo(await res.json());
+    } catch {}
+  };
+
+  const handleUpdateYtDlp = async () => {
+    if (!window.electronAPI?.updateYtDlp || updatingYtDlp) return;
+    setUpdatingYtDlp(true);
+    setYtDlpStatus(null);
+    try {
+      const res = await window.electronAPI.updateYtDlp();
+      if (res?.ok) {
+        setYtDlpStatus({ ok: true, text: `Actualizado a v${res.version}` });
+        fetchSystemInfo();
+      } else {
+        setYtDlpStatus({ ok: false, text: res?.error || "Error al actualizar" });
+      }
+    } catch {
+      setYtDlpStatus({ ok: false, text: "Error al actualizar yt-dlp" });
+    } finally {
+      setUpdatingYtDlp(false);
+    }
   };
 
   const update = (key, value) => {
@@ -255,6 +286,43 @@ export default function Settings({ onClose, onSettingsChange }) {
               </div>
               <p className="settings-hint">Elimina los archivos de audio descargados. Las canciones se volverán a descargar cuando las abras.</p>
             </div>
+
+            {systemInfo && (
+              <div className="settings-item">
+                <label className="settings-label">Motor de IA y entorno</label>
+                <div className="system-info-card">
+                  <div><strong>Aceleración:</strong> {systemInfo.cuda ? `⚡ CUDA (${systemInfo.gpu_name})` : "🖥️ CPU"}</div>
+                  <div><strong>Python / PyTorch:</strong> {systemInfo.python} · {systemInfo.torch}</div>
+                  <div><strong>YouTube (yt-dlp):</strong> {systemInfo.yt_dlp}</div>
+                </div>
+              </div>
+            )}
+
+            {isElectron && (
+              <div className="settings-item">
+                <label className="settings-label">Mantenimiento</label>
+                <div className="option-row">
+                  <button
+                    className="option-btn"
+                    onClick={handleUpdateYtDlp}
+                    disabled={updatingYtDlp}
+                  >
+                    {updatingYtDlp ? "⏳ Actualizando yt-dlp..." : "🔄 Actualizar yt-dlp"}
+                  </button>
+                  <button
+                    className="option-btn"
+                    onClick={() => window.electronAPI?.openSetupWizard?.()}
+                  >
+                    🛠️ Verificar entorno y modelos
+                  </button>
+                </div>
+                {ytDlpStatus && (
+                  <p className="settings-hint" style={{ color: ytDlpStatus.ok ? "#22c55e" : "var(--accent2)" }}>
+                    {ytDlpStatus.ok ? `✅ ${ytDlpStatus.text}` : `⚠️ ${ytDlpStatus.text}`}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Tutorial */}

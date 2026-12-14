@@ -8,9 +8,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-# Setear ruta del cache
+# Setear ruta del cache solo si Electron no definió una ruta escribible (ej. %APPDATA%)
 CACHE_DIR = os.path.join(BASE_DIR, '..', 'cache')
-os.environ['KARAOKE_CACHE'] = os.path.normpath(CACHE_DIR)
+os.environ.setdefault('KARAOKE_CACHE', os.path.normpath(CACHE_DIR))
 
 print(f"[Start] BASE_DIR: {BASE_DIR}")
 print(f"[Start] CACHE: {os.environ['KARAOKE_CACHE']}")

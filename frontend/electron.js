@@ -4,26 +4,39 @@ const http = require('http')
 const path = require('path')
 const fs = require('fs')
 
+const {
+  getRuntimeLayout,
+  resolveRuntime,
+  detectHardware,
+  runAutomatedSetup,
+  updateYtDlp,
+  createInitialSteps,
+} = require('./setupManager')
+
 let mainWindow
 let tvWindow
 let backendProcess
 let frontendServer
+let setupInProgress = false
 
 function getPaths() {
   if (app.isPackaged) {
     return {
       backendDir: path.join(process.resourcesPath, 'backend'),
-      pythonExe: path.join(process.resourcesPath, 'backend', 'venv312', 'Scripts', 'python.exe'),
       indexHtml: path.join(__dirname, 'dist', 'index.html'),
     }
   } else {
     const base = path.join(__dirname, '..')
     return {
       backendDir: path.join(base, 'backend'),
-      pythonExe: path.join(base, 'backend', 'venv312', 'Scripts', 'python.exe'),
       indexHtml: path.join(__dirname, 'dist', 'index.html'),
     }
   }
+}
+
+function getLayout() {
+  const { backendDir } = getPaths()
+  return getRuntimeLayout(app.getPath('userData'), backendDir, app.isPackaged)
 }
 
 function getPreloadPath() {
@@ -88,7 +101,6 @@ function startFrontendServer() {
     const relativePath = reqPath.replace(/^[/\\]+/, '')
     let filePath = path.resolve(distDir, relativePath)
 
-    // Evitar path traversal fuera de distDir
     if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) {
       res.writeHead(403)
       res.end('Forbidden')
@@ -113,37 +125,44 @@ function startFrontendServer() {
   })
 }
 
-function startBackend() {
-  const { backendDir, pythonExe } = getPaths()
+function startBackend(runtime) {
+  const { backendDir } = getPaths()
+  const layout = getLayout()
+  const resolved = runtime || resolveRuntime(layout, backendDir, app.isPackaged)
 
-  const embedPython = path.join(backendDir, 'python-embed', 'python.exe')
-  const venvPython = pythonExe
-
-  let pyExe = null
-  if (fs.existsSync(embedPython)) {
-    pyExe = embedPython
-  } else if (fs.existsSync(venvPython)) {
-    pyExe = venvPython
-  } else {
-    console.error('[Backend] No Python found!')
-    return
+  if (!resolved?.pythonExe || !fs.existsSync(resolved.pythonExe)) {
+    console.error('[Backend] No Python executable found!')
+    return false
   }
+
+  fs.mkdirSync(layout.cacheDir, { recursive: true })
 
   const startScript = path.join(backendDir, 'start.py')
   const script = fs.existsSync(startScript) ? startScript : 'main.py'
   console.log('[Backend] Using script:', script)
-  console.log('[Backend] Python:', pyExe)
+  console.log('[Backend] Python:', resolved.pythonExe)
+  console.log('[Backend] Cache:', layout.cacheDir)
 
-  backendProcess = spawn(pyExe, [script], {
+  const childEnv = {
+    ...process.env,
+    PYTHONUTF8: '1',
+    KARAOKE_CACHE: layout.cacheDir,
+    ...(resolved.ffmpegPath && resolved.ffmpegPath !== 'ffmpeg'
+      ? { KARAOKE_FFMPEG: resolved.ffmpegPath }
+      : {}),
+  }
+
+  backendProcess = spawn(resolved.pythonExe, [script], {
     cwd: backendDir,
     windowsHide: true,
     detached: false,
-    env: { ...process.env, PYTHONUTF8: '1' },
+    env: childEnv,
   })
   backendProcess.on('error', (e) => console.error('[Backend] Error:', e))
   backendProcess.stdout?.on('data', (d) => console.log('[Backend]', d.toString().trim()))
   backendProcess.stderr?.on('data', (d) => console.error('[Backend]', d.toString().trim()))
   console.log('[Backend] PID:', backendProcess.pid)
+  return true
 }
 
 function waitForBackend(timeoutMs = 30000, intervalMs = 250) {
@@ -170,7 +189,7 @@ function waitForBackend(timeoutMs = 30000, intervalMs = 250) {
 
     const retry = () => {
       if (Date.now() - start >= timeoutMs) {
-        console.warn('[Backend] Healthcheck timeout, opening window anyway')
+        console.warn('[Backend] Healthcheck timeout, continuing anyway')
         resolve(false)
         return
       }
@@ -193,7 +212,7 @@ function setupSession() {
   })
 }
 
-function createWindow() {
+function createWindow(showSetup = false) {
   const { indexHtml } = getPaths()
 
   mainWindow = new BrowserWindow({
@@ -214,7 +233,11 @@ function createWindow() {
     autoHideMenuBar: true,
   })
 
-  mainWindow.loadFile(indexHtml)
+  if (showSetup) {
+    mainWindow.loadFile(indexHtml, { query: { setup: '1' } })
+  } else {
+    mainWindow.loadFile(indexHtml)
+  }
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -230,10 +253,92 @@ function createWindow() {
   })
 }
 
+function sendToMain(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload)
+  }
+}
+
+// ─── IPC: Automated Setup & Maintenance ──────
+ipcMain.handle('setup-bootstrap', () => {
+  const { backendDir } = getPaths()
+  const layout = getLayout()
+  const hardware = detectHardware()
+  const existing = resolveRuntime(layout, backendDir, app.isPackaged)
+  return {
+    hardware,
+    steps: createInitialSteps(),
+    running: setupInProgress,
+    existingMode: existing.mode,
+    hasLocalPython: existing.mode === 'local',
+    localPythonExe: existing.mode === 'local' ? existing.pythonExe : null,
+  }
+})
+
+ipcMain.handle('setup-start', async (event, options = {}) => {
+  if (setupInProgress) return { ok: false, error: 'Setup already running' }
+  setupInProgress = true
+
+  const { backendDir } = getPaths()
+  const layout = getLayout()
+  const emit = (type, payload) => {
+    if (type === 'status') sendToMain('setup-status', payload)
+    else if (type === 'log') sendToMain('setup-log', payload)
+  }
+
+  try {
+    const savedState = await runAutomatedSetup(layout, backendDir, emit, options)
+    stopBackend()
+    startBackend({
+      pythonExe: savedState.pythonExe,
+      ffmpegPath: savedState.ffmpegPath,
+    })
+    await waitForBackend(30000)
+    sendToMain('setup-complete', savedState)
+    return { ok: true, state: savedState }
+  } catch (err) {
+    const message = err?.message || 'Error inesperado durante la configuración'
+    sendToMain('setup-error', { message })
+    return { ok: false, error: message }
+  } finally {
+    setupInProgress = false
+  }
+})
+
+ipcMain.handle('setup-launch-app', async () => {
+  const { indexHtml } = getPaths()
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    await mainWindow.loadFile(indexHtml)
+  }
+  return { ok: true }
+})
+
+ipcMain.on('open-setup-wizard', () => {
+  const { indexHtml } = getPaths()
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.loadFile(indexHtml, { query: { setup: '1', repair: '1' } })
+  }
+})
+
+ipcMain.handle('update-yt-dlp', async () => {
+  const { backendDir } = getPaths()
+  const layout = getLayout()
+  try {
+    const result = await updateYtDlp(layout, backendDir, app.isPackaged)
+    // Restart backend so updated yt-dlp module is active immediately
+    stopBackend()
+    startBackend()
+    await waitForBackend(20000)
+    return result
+  } catch (err) {
+    return { ok: false, error: err?.message || 'No se pudo actualizar yt-dlp' }
+  }
+})
+
 // ─── IPC: TV ─────────────────────────────────
 ipcMain.on('open-tv', (event, songData) => {
   const displays = screen.getAllDisplays()
-  const externalDisplay = displays.find(d => d.id !== screen.getPrimaryDisplay().id)
+  const externalDisplay = displays.find((d) => d.id !== screen.getPrimaryDisplay().id)
   const target = externalDisplay || screen.getPrimaryDisplay()
 
   if (tvWindow && !tvWindow.isDestroyed()) {
@@ -318,7 +423,7 @@ ipcMain.on('quit-app', () => {
 ipcMain.handle('get-displays', () => {
   const displays = screen.getAllDisplays()
   const primary = screen.getPrimaryDisplay()
-  return displays.map(d => ({
+  return displays.map((d) => ({
     id: d.id,
     label: d.id === primary.id ? 'Pantalla principal' : 'Monitor/TV externo',
     bounds: d.bounds,
@@ -331,9 +436,19 @@ app.whenReady().then(async () => {
   setupSession()
   killOldBackend()
   startFrontendServer()
-  startBackend()
-  await waitForBackend()
-  createWindow()
+
+  const { backendDir } = getPaths()
+  const layout = getLayout()
+  const runtime = resolveRuntime(layout, backendDir, app.isPackaged)
+
+  if (runtime.ready) {
+    startBackend(runtime)
+    await waitForBackend(30000)
+    createWindow(false)
+  } else {
+    console.log('[Setup] Runtime not configured yet — opening Setup Wizard')
+    createWindow(true)
+  }
 })
 
 app.on('before-quit', () => {
@@ -349,5 +464,5 @@ app.on('window-all-closed', () => {
 })
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  if (BrowserWindow.getAllWindows().length === 0) createWindow(false)
 })

@@ -61,10 +61,30 @@ def _safe_audio_path(filename: str) -> str:
     return target_real
 
 
-# ─── Health ──────────────────────────────────────────────
+# ─── Health & System Info ────────────────────────────────
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/system/info")
+def system_info():
+    import sys
+    import torch
+    import yt_dlp
+    from config import get_ffmpeg_path
+
+    cuda = bool(torch.cuda.is_available())
+    gpu_name = torch.cuda.get_device_name(0) if cuda else None
+    return {
+        "python": sys.version.split()[0],
+        "torch": getattr(torch, "__version__", "unknown"),
+        "cuda": cuda,
+        "gpu_name": gpu_name,
+        "yt_dlp": getattr(getattr(yt_dlp, "version", None), "__version__", "unknown"),
+        "ffmpeg": get_ffmpeg_path(),
+        "cache_base": CACHE_BASE,
+    }
 
 
 # ─── Search & Download ───────────────────────────────────
