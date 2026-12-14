@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API } from "./api";
+import Icon from "./Icons";
 
 const DEFAULTS = {
   accentColor: "cyan",
@@ -202,15 +203,17 @@ export default function Settings({ onClose, onSettingsChange }) {
     <div className="settings-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="settings-panel">
         <div className="settings-header">
-          <h2 className="settings-title">⚙️ Ajustes</h2>
-          <button className="settings-close" onClick={onClose}>✕</button>
+          <h2 className="settings-title"><Icon name="settings" size={18} /> Ajustes</h2>
+          <button className="settings-close" onClick={onClose} aria-label="Cerrar ajustes">
+            <Icon name="x" size={15} />
+          </button>
         </div>
 
         <div className="settings-body">
 
           {/* Apariencia */}
           <div className="settings-section">
-            <h3 className="settings-section-title">🎨 Apariencia</h3>
+            <h3 className="settings-section-title"><Icon name="palette" size={15} /> Apariencia</h3>
 
             <div className="settings-item">
               <label className="settings-label">Color de acento</label>
@@ -248,7 +251,7 @@ export default function Settings({ onClose, onSettingsChange }) {
 
           {/* Bar */}
           <div className="settings-section">
-            <h3 className="settings-section-title">🍺 Bar</h3>
+            <h3 className="settings-section-title"><Icon name="martini" size={15} /> Bar</h3>
 
             <div className="settings-item">
               <label className="settings-label">Nombre del local</label>
@@ -280,7 +283,7 @@ export default function Settings({ onClose, onSettingsChange }) {
 
           {/* Inteligencia Artificial */}
           <div className="settings-section">
-            <h3 className="settings-section-title">🤖 Inteligencia Artificial (Whisper)</h3>
+            <h3 className="settings-section-title"><Icon name="bot" size={15} /> Inteligencia Artificial (Whisper)</h3>
 
             <div className="settings-item">
               <label className="settings-label">Modelo de transcripción / alineación</label>
@@ -320,7 +323,7 @@ export default function Settings({ onClose, onSettingsChange }) {
 
           {/* Sistema */}
           <div className="settings-section">
-            <h3 className="settings-section-title">💾 Sistema</h3>
+            <h3 className="settings-section-title"><Icon name="hard-drive" size={15} /> Sistema</h3>
 
             {isElectron && (
               <div className="settings-item">
@@ -350,13 +353,15 @@ export default function Settings({ onClose, onSettingsChange }) {
                   onClick={handleClearCache}
                   disabled={clearing}
                 >
-                  {clearStatus === "ok"
-                    ? "✅ Limpiado"
-                    : clearStatus === "error"
-                    ? "⚠️ Error al limpiar"
-                    : clearing
-                    ? "Limpiando..."
-                    : "🗑️ Limpiar caché"}
+                  {clearStatus === "ok" ? (
+                    <><Icon name="check-circle" size={14} /> Limpiado</>
+                  ) : clearStatus === "error" ? (
+                    <><Icon name="alert" size={14} /> Error al limpiar</>
+                  ) : clearing ? (
+                    <><Icon name="loader" size={14} spin /> Limpiando...</>
+                  ) : (
+                    <><Icon name="trash" size={14} /> Limpiar caché</>
+                  )}
                 </button>
               </div>
               <p className="settings-hint">Elimina los archivos de audio descargados. Las canciones se volverán a descargar cuando las abras.</p>
@@ -366,7 +371,14 @@ export default function Settings({ onClose, onSettingsChange }) {
               <div className="settings-item">
                 <label className="settings-label">Motor de IA y entorno</label>
                 <div className="system-info-card">
-                  <div><strong>Aceleración:</strong> {systemInfo.cuda ? `⚡ CUDA (${systemInfo.gpu_name})` : "🖥️ CPU"}</div>
+                  <div className="icon-row">
+                    <strong>Aceleración:</strong>
+                    {systemInfo.cuda ? (
+                      <><Icon name="zap" size={13} /> CUDA ({systemInfo.gpu_name})</>
+                    ) : (
+                      <><Icon name="monitor" size={13} /> CPU</>
+                    )}
+                  </div>
                   <div><strong>Motor Whisper:</strong> {systemInfo.whisper_engine || "openai-whisper"} · modelo <code>{settings.whisperModel}</code></div>
                   <div><strong>Python / PyTorch:</strong> {systemInfo.python} · {systemInfo.torch}</div>
                   <div><strong>YouTube (yt-dlp):</strong> {systemInfo.yt_dlp}</div>
@@ -383,32 +395,40 @@ export default function Settings({ onClose, onSettingsChange }) {
                     onClick={handleUpdateYtDlp}
                     disabled={updatingYtDlp}
                   >
-                    {updatingYtDlp ? "⏳ Actualizando yt-dlp..." : "🔄 Actualizar yt-dlp"}
+                    {updatingYtDlp ? (
+                      <><Icon name="loader" size={14} spin /> Actualizando yt-dlp...</>
+                    ) : (
+                      <><Icon name="refresh" size={14} /> Actualizar yt-dlp</>
+                    )}
                   </button>
                   <button
                     className="option-btn"
                     onClick={() => window.electronAPI?.openSetupWizard?.()}
                   >
-                    🛠️ Verificar entorno y modelos
+                    <Icon name="wrench" size={14} /> Verificar entorno y modelos
                   </button>
                   <button
                     className="option-btn"
                     onClick={handleCheckUpdates}
                     disabled={checkingUpdate}
                   >
-                    {checkingUpdate ? "⏳ Buscando..." : "⬆️ Buscar actualizaciones"}
+                    {checkingUpdate ? (
+                      <><Icon name="loader" size={14} spin /> Buscando...</>
+                    ) : (
+                      <><Icon name="arrow-up-circle" size={14} /> Buscar actualizaciones</>
+                    )}
                   </button>
                 </div>
                 {ytDlpStatus && (
-                  <p className="settings-hint" style={{ color: ytDlpStatus.ok ? "#22c55e" : "var(--accent2)" }}>
-                    {ytDlpStatus.ok ? `✅ ${ytDlpStatus.text}` : `⚠️ ${ytDlpStatus.text}`}
+                  <p className="settings-hint icon-row" style={{ color: ytDlpStatus.ok ? "#22c55e" : "var(--accent2)" }}>
+                    <Icon name={ytDlpStatus.ok ? "check-circle" : "alert"} size={14} /> {ytDlpStatus.text}
                   </p>
                 )}
                 {updateResult && (
                   <div className="settings-hint" style={{ marginTop: "4px" }}>
                     {updateResult.ok && updateResult.updateAvailable ? (
-                      <span style={{ color: "var(--accent)" }}>
-                        ✨ Nueva versión <strong>v{updateResult.latestVersion}</strong> disponible —{" "}
+                      <span className="icon-row" style={{ color: "var(--accent)", flexWrap: "wrap" }}>
+                        <Icon name="sparkles" size={14} /> Nueva versión <strong>v{updateResult.latestVersion}</strong> disponible —
                         <button
                           className="badge-action-btn"
                           onClick={() => {
@@ -416,13 +436,17 @@ export default function Settings({ onClose, onSettingsChange }) {
                             window.electronAPI?.openExternal?.(url);
                           }}
                         >
-                          ⬇️ Descargar instalador
+                          <Icon name="download" size={12} /> Descargar instalador
                         </button>
                       </span>
                     ) : updateResult.ok ? (
-                      <span style={{ color: "#22c55e" }}>✅ Estás usando la última versión (v{appVersion})</span>
+                      <span className="icon-row" style={{ color: "#22c55e" }}>
+                        <Icon name="check-circle" size={14} /> Estás usando la última versión (v{appVersion})
+                      </span>
                     ) : (
-                      <span style={{ color: "var(--accent2)" }}>⚠️ {updateResult.error || "Error al comprobar actualizaciones"}</span>
+                      <span className="icon-row" style={{ color: "var(--accent2)" }}>
+                        <Icon name="alert" size={14} /> {updateResult.error || "Error al comprobar actualizaciones"}
+                      </span>
                     )}
                   </div>
                 )}
@@ -432,22 +456,22 @@ export default function Settings({ onClose, onSettingsChange }) {
 
           {/* Tutorial */}
           <div className="settings-section">
-            <h3 className="settings-section-title">📖 Tutorial</h3>
+            <h3 className="settings-section-title"><Icon name="book" size={15} /> Tutorial</h3>
             <div className="tutorial-list">
               {[
-                { icon: "🔍", title: "Buscar canciones", desc: "Escribe el nombre del artista o canción en el buscador y presiona Enter. Aparecerán resultados de YouTube." },
-                { icon: "▶", title: "Reproducir", desc: "Haz clic en cualquier resultado para descargarlo y abrirlo. La primera vez tarda unos segundos." },
-                { icon: "🎤", title: "Quitar voces con IA", desc: "En el player presiona 'Quitar voces'. Demucs procesa el audio en ~30 segundos y elimina los vocales." },
-                { icon: "🤖", title: "Generar letra con IA", desc: "Si la canción no tiene letra, presiona 'Generar con IA (Whisper)'. Transcribe el audio en 1-2 minutos." },
-                { icon: "⛶", title: "Modo Karaoke", desc: "Presiona el botón Karaoke para ver la letra en pantalla completa con el thumbnail de fondo." },
-                { icon: "📺", title: "Proyectar en TV", desc: "Presiona el botón TV para abrir la letra en el segundo monitor o TV conectada." },
-                { icon: "📋", title: "Cola de canciones", desc: "Usa los ⋯ en cada resultado para agregar canciones a la cola. El barman las va poniendo en orden." },
-                { icon: "🎼", title: "Ajustar tono", desc: "Usa los botones ▼ ▲ del Tono para subir o bajar hasta 6 semitonos sin perder calidad." },
-                { icon: "⌨️", title: "Atajos de teclado", desc: "Espacio (Play/Pausa), ← / → (±5s), ↑ / ↓ (Volumen), F (Modo Karaoke pantalla completa), Esc (Salir)." },
-                { icon: "⚙️", title: "Ajustes", desc: "Cambia el color de la app, tamaño de letra, modelo de Whisper, modo de pantalla y nombre del local desde aquí." },
+                { icon: "search", title: "Buscar canciones", desc: "Escribe el nombre del artista o canción en el buscador y presiona Enter. Aparecerán resultados de YouTube." },
+                { icon: "play", title: "Reproducir", desc: "Haz clic en cualquier resultado para descargarlo y abrirlo. La primera vez tarda unos segundos." },
+                { icon: "mic", title: "Quitar voces con IA", desc: "En el player presiona 'Quitar voces'. Demucs procesa el audio en ~30 segundos y elimina los vocales." },
+                { icon: "bot", title: "Generar letra con IA", desc: "Si la canción no tiene letra, presiona 'Generar con IA (Whisper)'. Transcribe el audio sobre la voz aislada." },
+                { icon: "maximize", title: "Modo Karaoke", desc: "Presiona el botón Karaoke para ver la letra en pantalla completa con el fondo animado." },
+                { icon: "tv", title: "Proyectar en TV", desc: "Presiona el botón TV para abrir la letra en el segundo monitor o TV conectada." },
+                { icon: "list-music", title: "Cola de canciones", desc: "Usa el menú de opciones en cada resultado para agregar canciones a la cola y cantar en orden." },
+                { icon: "sliders", title: "Ajustar tono", desc: "Usa los controles de Tono para subir o bajar hasta 6 semitonos sin perder calidad ni sincronización." },
+                { icon: "keyboard", title: "Atajos de teclado", desc: "Espacio (Play/Pausa), Izq/Der (±5s), Arriba/Abajo (Volumen), F (Modo Karaoke pantalla completa), Esc (Salir)." },
+                { icon: "settings", title: "Ajustes", desc: "Cambia el color de la app, tamaño de letra, modelo de Whisper, modo de pantalla y nombre del local desde aquí." },
               ].map((step, i) => (
                 <div key={i} className="tutorial-step">
-                  <span className="tutorial-icon">{step.icon}</span>
+                  <span className="tutorial-icon"><Icon name={step.icon} size={18} /></span>
                   <div>
                     <p className="tutorial-title">{step.title}</p>
                     <p className="tutorial-desc">{step.desc}</p>

@@ -2688,3 +2688,93 @@ body {
 .setup-log-ts {
   color: #64748b;
 }
+
+/* ─── Vector SVG Icon Helpers ────────────────── */
+.ui-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.ui-icon-spin {
+  animation: spin 0.9s linear infinite;
+}
+
+.icon-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logo-icon,
+.search-icon,
+.setup-brand-icon,
+.tutorial-icon,
+.tip-icon,
+.mode-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.exit-btn,
+.back-btn,
+.back-song-btn,
+.sep-btn,
+.whisper-btn,
+.mode-btn,
+.badge,
+.badge-action-btn,
+.option-btn,
+.cache-clear-btn,
+.update-download-btn,
+.update-dismiss-btn,
+.queue-play-btn,
+.queue-remove-btn,
+.queue-panel-header > span:first-child,
+.song-menu-item,
+.song-menu-added,
+.countdown-skip,
+.setup-retry-btn,
+.setup-launch-btn,
+.setup-back-btn,
+.settings-title,
+.settings-section-title,
+.history-title,
+.guide-tip,
+.vocals-label,
+.pitch-label,
+.karaoke-no-lyrics,
+.mini-singer,
+.queue-panel-singer,
+.queue-karaoke-badge,
+.countdown-singer,
+.tv-next-toast-song,
+.setup-error-text,
+.setup-logs-toggle > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-close,
+.mini-tv-btn,
+.pitch-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tv-logo-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  background: rgba(0, 212, 255, 0.1);
+  border: 1px solid rgba(0, 212, 255, 0.35);
+  color: var(--accent);
+  margin: 0 auto 16px;
+}

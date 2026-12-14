@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import Icon from "./Icons";
 
 export default function TVDisplay() {
   const [state, setState] = useState(null);
@@ -38,7 +39,7 @@ export default function TVDisplay() {
 
   const renderLineText = (line, isActive) => {
     if (!isActive || !line.words?.length) {
-      return line.text || "♪";
+      return line.text || <Icon name="music" size={28} />;
     }
     return line.words.map((w, idx) => {
       const cls =
@@ -61,7 +62,7 @@ export default function TVDisplay() {
       <div className="tv-stage">
         <div className="tv-waiting">
           <div className="tv-logo">
-            <span>🎤</span>
+            <div className="tv-logo-icon"><Icon name="mic" size={38} /></div>
             <h1>{venueName?.trim() || "KARAOKE STUDIO"}</h1>
             <p>BY HIZOKA</p>
           </div>
@@ -100,7 +101,9 @@ export default function TVDisplay() {
             ))}
           </div>
         ) : (
-          <div className="karaoke-no-lyrics">🎤 Sin letra sincronizada</div>
+          <div className="karaoke-no-lyrics">
+            <Icon name="mic" size={28} /> Sin letra sincronizada
+          </div>
         )}
       </div>
 
@@ -109,7 +112,12 @@ export default function TVDisplay() {
         <div className="tv-next-toast">
           <span className="tv-next-toast-label">A continuación</span>
           <span className="tv-next-toast-song">
-            {nextSong.singer ? `👤 ${nextSong.singer} — ` : ""}{nextSong.parsed_title || nextSong.title}
+            {nextSong.singer && (
+              <>
+                <Icon name="user" size={14} /> {nextSong.singer} —
+              </>
+            )}{" "}
+            {nextSong.parsed_title || nextSong.title}
           </span>
         </div>
       )}

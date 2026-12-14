@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { API } from "./api";
+import Icon from "./Icons";
 
 export default function Player({
   song, onBack, audioRef, vocalsAudioRef, playing, currentTime, duration, volume,
@@ -427,7 +428,7 @@ export default function Player({
 
   const renderLineContent = (line, isActive) => {
     if (!isActive || !line.words?.length) {
-      return line.text || "♪";
+      return line.text || <Icon name="music" size={18} />;
     }
     return line.words.map((w, idx) => {
       const cls =
@@ -468,19 +469,23 @@ export default function Player({
                     className="badge badge-aligned"
                     title={lyrics.alignment_confidence ? `Confianza de alineación: ${Math.round(lyrics.alignment_confidence * 100)}%` : ""}
                   >
-                    ✨ Letra oficial alineada (IA)
+                    <Icon name="sparkles" size={12} /> Letra oficial alineada (IA)
                   </span>
                 )}
                 {lyrics?.source === "whisper" && (
                   <span className="badge badge-whisper">
-                    🤖 IA {lyrics?.model ? `(${lyrics.model}${lyrics?.audio_source === "vocals" ? " · voz aislada" : ""})` : lyrics?.audio_source === "vocals" ? "(voz aislada)" : ""}
+                    <Icon name="bot" size={12} /> IA {lyrics?.model ? `(${lyrics.model}${lyrics?.audio_source === "vocals" ? " · voz aislada" : ""})` : lyrics?.audio_source === "vocals" ? "(voz aislada)" : ""}
                   </span>
                 )}
                 {lyrics?.synced && lyrics?.source !== "whisper" && lyrics?.source !== "aligned" && (
-                  <span className="badge badge-sync">🎵 Letra sincronizada</span>
+                  <span className="badge badge-sync">
+                    <Icon name="music" size={12} /> Letra sincronizada
+                  </span>
                 )}
                 {lyrics?.found && !lyrics?.synced && (
-                  <span className="badge badge-plain">📄 Letra sin sincronizar</span>
+                  <span className="badge badge-plain">
+                    <Icon name="file-text" size={12} /> Letra sin sincronizar
+                  </span>
                 )}
                 {lyrics && !lyrics.found && <span className="badge badge-none">Sin letra</span>}
                 {canUpgradePlainLyrics && (
@@ -488,21 +493,27 @@ export default function Player({
                     className="badge-action-btn"
                     onClick={() => handleTranscribe(true, lyrics?.plain_text || null)}
                   >
-                    ✨ Alinear letra oficial con IA
+                    <Icon name="sparkles" size={12} /> Alinear letra oficial con IA
                   </button>
                 )}
                 {canImproveWhisperFromVocals && (
                   <button className="badge-action-btn" onClick={() => handleTranscribe(true)}>
-                    🔄 Mejorar con voz aislada
+                    <Icon name="refresh" size={12} /> Mejorar con voz aislada
                   </button>
                 )}
                 {transcribeStatus === "processing" && !lyricsEmpty && (
-                  <span className="badge badge-whisper">⏳ Sincronizando con IA...</span>
+                  <span className="badge badge-whisper">
+                    <Icon name="loader" size={12} spin /> Sincronizando con IA...
+                  </span>
                 )}
               </div>
             </div>
             <div className="sep-controls">
-              {sepStatus === "idle" && <button className="sep-btn" onClick={handleSeparate}>🎤 Quitar voces</button>}
+              {sepStatus === "idle" && (
+                <button className="sep-btn" onClick={handleSeparate}>
+                  <Icon name="mic" size={15} /> Quitar voces
+                </button>
+              )}
               {sepStatus === "processing" && (
                 <div className="sep-processing">
                   <span className="spinner" /><span>Procesando con IA...</span><small>20-60 segundos</small>
@@ -511,12 +522,16 @@ export default function Player({
               {sepStatus === "done" && (
                 <>
                   <div className="mode-toggle">
-                    <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵 Original</button>
-                    <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤 Karaoke</button>
+                    <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>
+                      <Icon name="music" size={14} /> Original
+                    </button>
+                    <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>
+                      <Icon name="mic" size={14} /> Karaoke
+                    </button>
                   </div>
                   {mode === "karaoke" && vocalsFile && (
                     <div className="vocals-guide">
-                      <span className="vocals-label">🗣️ Voz guía</span>
+                      <span className="vocals-label"><Icon name="audio-lines" size={14} /> Voz guía</span>
                       <input
                         type="range"
                         className="vocals-slider"
@@ -532,7 +547,9 @@ export default function Player({
                 </>
               )}
               {sepStatus === "error" && (
-                <button className="sep-btn" onClick={handleSeparate}>⚠️ Reintentar quitar voces</button>
+                <button className="sep-btn" onClick={handleSeparate}>
+                  <Icon name="alert" size={15} /> Reintentar quitar voces
+                </button>
               )}
             </div>
           </div>
@@ -553,9 +570,13 @@ export default function Player({
             )}
             {lyricsEmpty && (
               <div className="lyrics-empty">
-                <span>🎤</span>
+                <Icon name="mic" size={44} strokeWidth={1.6} />
                 <p>No se encontró letra para esta canción</p>
-                {transcribeStatus === "idle" && <button className="whisper-btn" onClick={() => handleTranscribe(false)}>🤖 Generar con IA (Whisper)</button>}
+                {transcribeStatus === "idle" && (
+                  <button className="whisper-btn" onClick={() => handleTranscribe(false)}>
+                    <Icon name="bot" size={16} /> Generar con IA (Whisper)
+                  </button>
+                )}
                 {transcribeStatus === "processing" && (
                   <div className="sep-processing">
                     <span className="spinner" /><span>Transcribiendo con IA...</span><small>15-45 segundos (faster-whisper + voz aislada)</small>
@@ -563,8 +584,10 @@ export default function Player({
                 )}
                 {transcribeStatus === "error" && (
                   <>
-                    <p className="sep-error">⚠️ Error al transcribir</p>
-                    <button className="whisper-btn" onClick={() => handleTranscribe(true)}>🔄 Reintentar con Whisper</button>
+                    <p className="sep-error icon-row"><Icon name="alert" size={15} /> Error al transcribir</p>
+                    <button className="whisper-btn" onClick={() => handleTranscribe(true)}>
+                      <Icon name="refresh" size={15} /> Reintentar con Whisper
+                    </button>
                   </>
                 )}
               </div>
@@ -580,30 +603,46 @@ export default function Player({
             </div>
             <div className="controls-row">
               <div className="volume-wrap">
-                <span>🔈</span>
+                <Icon name="volume-low" size={16} />
                 <input type="range" className="volume-slider" min={0} max={1} step={0.01} value={volume} onChange={e => onVolume(parseFloat(e.target.value))} />
-                <span>🔊</span>
+                <Icon name="volume-high" size={16} />
               </div>
-              <button className="play-btn" onClick={onTogglePlay}>{playing ? "⏸" : "▶"}</button>
+              <button className="play-btn" onClick={onTogglePlay} aria-label={playing ? "Pausar" : "Reproducir"}>
+                <Icon name={playing ? "pause" : "play"} size={22} />
+              </button>
               <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {lyrics?.synced && (
                   <div className="offset-controls" title="Ajustar sincronización de letra">
-                    <span className="pitch-label">⏱️ Sync</span>
+                    <span className="pitch-label"><Icon name="timer" size={13} /> Sync</span>
                     <button className="pitch-btn" onClick={() => onLyricsOffsetChange?.(Number((lyricsOffset - 0.25).toFixed(2)))}>-</button>
                     <span className="offset-value">{lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}</span>
                     <button className="pitch-btn" onClick={() => onLyricsOffsetChange?.(Number((lyricsOffset + 0.25).toFixed(2)))}>+</button>
-                    {lyricsOffset !== 0 && <button className="pitch-reset" onClick={() => onLyricsOffsetChange?.(0)}>↺</button>}
+                    {lyricsOffset !== 0 && (
+                      <button className="pitch-reset" onClick={() => onLyricsOffsetChange?.(0)} title="Restablecer sync">
+                        <Icon name="rotate-ccw" size={13} />
+                      </button>
+                    )}
                   </div>
                 )}
                 <div className="pitch-controls">
-                  <span className="pitch-label">🎼 Tono</span>
-                  <button className="pitch-btn" onClick={() => handlePitch(semitones - 1)} disabled={semitones <= -6 || pitchLoading}>▼</button>
+                  <span className="pitch-label"><Icon name="sliders" size={13} /> Tono</span>
+                  <button className="pitch-btn" onClick={() => handlePitch(semitones - 1)} disabled={semitones <= -6 || pitchLoading} aria-label="Bajar tono">
+                    <Icon name="chevron-down" size={14} />
+                  </button>
                   <span className="pitch-value">{semitones > 0 ? `+${semitones}` : semitones}</span>
-                  <button className="pitch-btn" onClick={() => handlePitch(semitones + 1)} disabled={semitones >= 6 || pitchLoading}>▲</button>
-                  {semitones !== 0 && <button className="pitch-reset" onClick={() => handlePitch(0)}>↺</button>}
+                  <button className="pitch-btn" onClick={() => handlePitch(semitones + 1)} disabled={semitones >= 6 || pitchLoading} aria-label="Subir tono">
+                    <Icon name="chevron-up" size={14} />
+                  </button>
+                  {semitones !== 0 && (
+                    <button className="pitch-reset" onClick={() => handlePitch(0)} title="Restablecer tono">
+                      <Icon name="rotate-ccw" size={13} />
+                    </button>
+                  )}
                   {pitchLoading && <span className="spinner" />}
                 </div>
-                <button className="back-song-btn" onClick={() => onFullscreenChange?.(true)}>⛶ Karaoke</button>
+                <button className="back-song-btn" onClick={() => onFullscreenChange?.(true)}>
+                  <Icon name="maximize" size={14} /> Karaoke
+                </button>
                 <button className="back-song-btn tv-btn" onClick={() => {
                   if (window.electronAPI) window.electronAPI.openTV({
                     activeLine,
@@ -615,8 +654,10 @@ export default function Player({
                     nextSong: nextSong || null,
                     venueName: venueName || "",
                   });
-                }}>📺 TV</button>
-                <button className="back-song-btn" onClick={onBack}>🔍 Buscar</button>
+                }}><Icon name="tv" size={14} /> TV</button>
+                <button className="back-song-btn" onClick={onBack}>
+                  <Icon name="search" size={14} /> Buscar
+                </button>
               </div>
             </div>
           </div>
@@ -639,7 +680,9 @@ export default function Player({
                 ))}
               </div>
             ) : (
-              <div className="karaoke-no-lyrics">🎤 Sin letra sincronizada</div>
+              <div className="karaoke-no-lyrics">
+                <Icon name="mic" size={26} /> Sin letra sincronizada
+              </div>
             )}
           </div>
           <div className="karaoke-controls">
@@ -651,17 +694,19 @@ export default function Player({
               <span className="karaoke-time">{formatTime(currentTime)}</span>
               <input type="range" className="progress-bar karaoke-progress" min={0} max={duration || 100} step={0.1} value={currentTime} onChange={e => onSeek(parseFloat(e.target.value))} />
               <span className="karaoke-time">{formatTime(duration)}</span>
-              <button className="play-btn" onClick={onTogglePlay}>{playing ? "⏸" : "▶"}</button>
+              <button className="play-btn" onClick={onTogglePlay} aria-label={playing ? "Pausar" : "Reproducir"}>
+                <Icon name={playing ? "pause" : "play"} size={22} />
+              </button>
             </div>
             <div className="karaoke-ctrl-right">
               <div className="volume-wrap">
-                <span>🔈</span>
+                <Icon name="volume-low" size={16} />
                 <input type="range" className="volume-slider" min={0} max={1} step={0.01} value={volume} onChange={e => onVolume(parseFloat(e.target.value))} />
-                <span>🔊</span>
+                <Icon name="volume-high" size={16} />
               </div>
               {sepStatus === "done" && mode === "karaoke" && vocalsFile && (
                 <div className="vocals-guide vocals-guide-compact" title="Volumen voz guía">
-                  <span className="vocals-label">🗣️</span>
+                  <span className="vocals-label"><Icon name="audio-lines" size={14} /></span>
                   <input
                     type="range"
                     className="vocals-slider"
@@ -676,11 +721,17 @@ export default function Player({
               )}
               {sepStatus === "done" && (
                 <div className="mode-toggle">
-                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵</button>
-                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤</button>
+                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")} title="Original">
+                    <Icon name="music" size={15} />
+                  </button>
+                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")} title="Karaoke">
+                    <Icon name="mic" size={15} />
+                  </button>
                 </div>
               )}
-              <button className="back-song-btn" onClick={() => onFullscreenChange?.(false)}>✕ Salir</button>
+              <button className="back-song-btn" onClick={() => onFullscreenChange?.(false)}>
+                <Icon name="x" size={14} /> Salir
+              </button>
             </div>
           </div>
         </div>

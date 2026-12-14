@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API } from "./api";
+import Icon from "./Icons";
 
 function cleanYoutubeTitle(raw) {
   return (raw || "")
@@ -108,7 +109,7 @@ function SongMenu({ song, onClose }) {
 
   if (added) return (
     <div className="song-menu">
-      <p className="song-menu-added">✅ Agregado a la cola</p>
+      <p className="song-menu-added"><Icon name="check-circle" size={15} /> Agregado a la cola</p>
     </div>
   );
 
@@ -124,39 +125,47 @@ function SongMenu({ song, onClose }) {
         maxLength={30}
         onKeyDown={e => e.key === "Enter" && singerName.trim() && setStep("mode")}
       />
-      <button className="song-menu-confirm" onClick={() => singerName.trim() && setStep("mode")} disabled={!singerName.trim()}>
-        Siguiente →
+      <button className="song-menu-confirm icon-row" style={{ justifyContent: "center" }} onClick={() => singerName.trim() && setStep("mode")} disabled={!singerName.trim()}>
+        Siguiente <Icon name="arrow-right" size={14} />
       </button>
-      <button className="song-menu-back" onClick={() => setStep(null)}>← Volver</button>
+      <button className="song-menu-back icon-row" style={{ justifyContent: "center" }} onClick={() => setStep(null)}>
+        <Icon name="arrow-left" size={13} /> Volver
+      </button>
     </div>
   );
 
   if (step === "mode") return (
     <div className="song-menu">
       <p className="song-menu-label">{adding ? "Descargando y agregando..." : "¿Cómo quieres cantar?"}</p>
-      {menuError && <p className="sep-error" style={{ padding: "4px 6px" }}>⚠️ {menuError}</p>}
+      {menuError && <p className="sep-error icon-row" style={{ padding: "4px 6px" }}><Icon name="alert" size={14} /> {menuError}</p>}
       <button className="song-menu-mode-btn" onClick={() => handleAddToQueue(false)} disabled={adding}>
-        <span className="mode-icon">🎵</span>
+        <span className="mode-icon"><Icon name="music" size={20} /></span>
         <div>
           <p className="mode-title">Cantar normal</p>
           <p className="mode-desc">Con la voz original de la canción</p>
         </div>
       </button>
       <button className="song-menu-mode-btn mode-karaoke" onClick={() => handleAddToQueue(true)} disabled={adding}>
-        <span className="mode-icon">🎤</span>
+        <span className="mode-icon" style={{ color: "var(--accent2)" }}><Icon name="mic" size={20} /></span>
         <div>
           <p className="mode-title">Experiencia Karaoke Full</p>
           <p className="mode-desc">Sin voces — IA quita los vocales</p>
         </div>
       </button>
-      <button className="song-menu-back" onClick={() => setStep("name")} disabled={adding}>← Volver</button>
+      <button className="song-menu-back icon-row" style={{ justifyContent: "center" }} onClick={() => setStep("name")} disabled={adding}>
+        <Icon name="arrow-left" size={13} /> Volver
+      </button>
     </div>
   );
 
   return (
     <div className="song-menu">
-      <button className="song-menu-item" onClick={() => setStep("name")}>📋 Agregar a cola</button>
-      <button className="song-menu-item song-menu-close" onClick={onClose}>✕ Cerrar</button>
+      <button className="song-menu-item" onClick={() => setStep("name")}>
+        <Icon name="list-music" size={15} /> Agregar a cola
+      </button>
+      <button className="song-menu-item song-menu-close" onClick={onClose}>
+        <Icon name="x" size={14} /> Cerrar
+      </button>
     </div>
   );
 }
@@ -273,7 +282,7 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
 
         <form onSubmit={handleSearch} className="search-form">
           <div className="search-input-wrap">
-            <span className="search-icon">🔍</span>
+            <span className="search-icon"><Icon name="search" size={18} /></span>
             <input
               type="text"
               className="search-input"
@@ -323,7 +332,7 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
             </div>
           </div>
           <div className="guide-tip">
-            💡 Tip: Las canciones que abras quedarán en tu historial para abrirlas rápido la próxima vez
+            <Icon name="lightbulb" size={16} /> Tip: Las canciones que abras quedarán en tu historial para abrirlas rápido la próxima vez
           </div>
         </div>
       )}
@@ -332,7 +341,7 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
       {showHistory && history.length > 0 && (
         <div className="history-section">
           <div className="history-header">
-            <h2 className="history-title">🕐 Canciones recientes</h2>
+            <h2 className="history-title"><Icon name="clock" size={18} /> Canciones recientes</h2>
           </div>
           <div className="results-grid">
             {history.map((song) => (
@@ -347,10 +356,10 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
                     {downloading === song.video_id ? (
                       <div className="download-progress"><span className="spinner large" /><span>Cargando...</span></div>
                     ) : (
-                      <span className="play-icon">▶</span>
+                      <span className="play-icon"><Icon name="play" size={34} /></span>
                     )}
                   </div>
-                  <span className="history-badge">✓</span>
+                  <span className="history-badge"><Icon name="check" size={11} strokeWidth={3} /></span>
                 </div>
                 <div className="song-info">
                   <p className="song-title">{song.parsed_title || song.title}</p>
@@ -378,7 +387,7 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
                     {downloading === song.video_id ? (
                       <div className="download-progress"><span className="spinner large" /><span>Descargando...</span></div>
                     ) : (
-                      <span className="play-icon">▶</span>
+                      <span className="play-icon"><Icon name="play" size={34} /></span>
                     )}
                   </div>
                 </div>
@@ -390,8 +399,9 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
               </div>
               <button
                 className="song-menu-btn"
+                aria-label="Opciones de canción"
                 onClick={e => { e.stopPropagation(); setOpenMenuId(openMenuId === song.video_id ? null : song.video_id); }}
-              >⋯</button>
+              ><Icon name="more" size={16} /></button>
               {openMenuId === song.video_id && (
                 <SongMenu song={song} onClose={() => setOpenMenuId(null)} />
               )}
@@ -401,7 +411,10 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
       )}
 
       {!loading && results.length === 0 && query && !showHistory && (
-        <div className="no-results"><span>🎵</span><p>No se encontraron resultados para "{query}"</p></div>
+        <div className="no-results">
+          <div style={{ marginBottom: "12px", color: "var(--text-dim)" }}><Icon name="music" size={44} strokeWidth={1.6} /></div>
+          <p>No se encontraron resultados para "{query}"</p>
+        </div>
       )}
 
       {/* Tips cuando no hay nada que mostrar */}
@@ -410,32 +423,32 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
           <h3 className="tips-title">¿Cómo usar Karaoke Studio?</h3>
           <div className="tips-grid">
             <div className="tip-card">
-              <span className="tip-icon">🔍</span>
+              <span className="tip-icon"><Icon name="search" size={22} /></span>
               <p className="tip-head">Busca cualquier canción</p>
               <p className="tip-body">Escribe el nombre del artista o canción y presiona Buscar</p>
             </div>
             <div className="tip-card">
-              <span className="tip-icon">⬇️</span>
+              <span className="tip-icon"><Icon name="download" size={22} /></span>
               <p className="tip-head">Se descarga automático</p>
               <p className="tip-body">La primera vez tarda ~10 segundos. Las siguientes veces carga al instante</p>
             </div>
             <div className="tip-card">
-              <span className="tip-icon">🎵</span>
+              <span className="tip-icon"><Icon name="music" size={22} /></span>
               <p className="tip-head">Letra sincronizada</p>
               <p className="tip-body">La letra se ilumina al ritmo de la música automáticamente</p>
             </div>
             <div className="tip-card">
-              <span className="tip-icon">🎤</span>
+              <span className="tip-icon"><Icon name="mic" size={22} /></span>
               <p className="tip-head">Quita las voces con IA</p>
               <p className="tip-body">Presiona "Quitar voces" y la IA elimina la voz en ~30 segundos</p>
             </div>
             <div className="tip-card">
-              <span className="tip-icon">⛶</span>
+              <span className="tip-icon"><Icon name="maximize" size={22} /></span>
               <p className="tip-head">Modo Karaoke</p>
               <p className="tip-body">Presiona el botón Karaoke para ver la letra en pantalla completa</p>
             </div>
             <div className="tip-card">
-              <span className="tip-icon">🤖</span>
+              <span className="tip-icon"><Icon name="bot" size={22} /></span>
               <p className="tip-head">¿Sin letra? La IA la genera</p>
               <p className="tip-body">Si no hay letra disponible, Whisper la transcribe escuchando el audio</p>
             </div>

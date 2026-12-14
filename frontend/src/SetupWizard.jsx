@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import Icon from "./Icons";
 
 const DEFAULT_STEPS = [
   { id: "python", label: "Creando el entorno de Python...", status: "queued" },
@@ -120,7 +121,7 @@ export default function SetupWizard() {
       <div className="setup-wrapper">
         <div className="setup-header">
           <div className="setup-brand">
-            <span className="setup-brand-icon">🎤</span>
+            <span className="setup-brand-icon"><Icon name="mic" size={18} /></span>
             <span className="setup-brand-name">KARAOKE STUDIO</span>
           </div>
           <h1 className="setup-title">Te damos la bienvenida a Karaoke Studio</h1>
@@ -170,9 +171,9 @@ export default function SetupWizard() {
                 <div className="setup-step-left">
                   <span className={`setup-step-icon icon-${step.status}`}>
                     {step.status === "done"
-                      ? "✓"
+                      ? <Icon name="check" size={13} strokeWidth={2.6} />
                       : step.status === "error"
-                      ? "✕"
+                      ? <Icon name="x" size={13} strokeWidth={2.6} />
                       : step.status === "running"
                       ? ""
                       : idx + 1}
@@ -192,21 +193,21 @@ export default function SetupWizard() {
 
           {errorMsg && (
             <div className="setup-error-box">
-              <p className="setup-error-text">⚠️ {errorMsg}</p>
+              <p className="setup-error-text"><Icon name="alert" size={15} /> {errorMsg}</p>
               <div className="setup-actions">
                 <button
                   className="setup-retry-btn"
                   onClick={() => launchSetup(bootstrapRef.current)}
                   disabled={running}
                 >
-                  🔄 Reintentar configuración
+                  <Icon name="refresh" size={14} /> Reintentar configuración
                 </button>
                 {isRepair && (
                   <button
                     className="setup-back-btn"
                     onClick={() => window.electronAPI?.finishSetupAndLaunch?.()}
                   >
-                    ← Volver a la app
+                    <Icon name="arrow-left" size={14} /> Volver a la app
                   </button>
                 )}
               </div>
@@ -219,7 +220,7 @@ export default function SetupWizard() {
                 className="setup-launch-btn"
                 onClick={() => window.electronAPI?.finishSetupAndLaunch?.()}
               >
-                🎤 Empezar a cantar
+                <Icon name="mic" size={16} /> Empezar a cantar
               </button>
             </div>
           )}
@@ -233,8 +234,10 @@ export default function SetupWizard() {
 
         <div className="setup-logs-accordion">
           <button className="setup-logs-toggle" onClick={() => setShowLogs((v) => !v)}>
-            <span>&gt;_ Detalles técnicos y registros</span>
-            <span className={`setup-chevron ${showLogs ? "open" : ""}`}>▾</span>
+            <span><Icon name="terminal" size={15} /> Detalles técnicos y registros</span>
+            <span className={`setup-chevron ${showLogs ? "open" : ""}`}>
+              <Icon name="chevron-down" size={16} />
+            </span>
           </button>
 
           {showLogs && (

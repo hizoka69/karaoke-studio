@@ -5,6 +5,7 @@ import Player from "./Player";
 import TVDisplay from "./TVDisplay";
 import Queue from "./Queue";
 import SetupWizard from "./SetupWizard";
+import Icon from "./Icons";
 import Settings, { loadSettings, loadSettingsFromBackend } from "./Settings";
 import "./styles.css";
 
@@ -506,21 +507,27 @@ export default function App() {
       <div className="scanlines" />
       <header className="app-header">
         <div className="logo" onClick={() => setView("search")} style={{ cursor: "pointer" }}>
-          <span className="logo-icon">🎤</span>
+          <span className="logo-icon"><Icon name="mic" size={22} /></span>
           <span className="logo-text">KARAOKE</span>
           <span className="logo-sub">STUDIO BY HIZOKA</span>
         </div>
         <div className="header-right">
-          <button className="exit-btn" onClick={() => setExitState("confirm")}>✕ Salir</button>
+          <button className="exit-btn" onClick={() => setExitState("confirm")}>
+            <Icon name="x" size={14} /> Salir
+          </button>
           {view === "player" && (
-            <button className="back-btn" onClick={() => setView("search")}>← Buscar</button>
+            <button className="back-btn" onClick={() => setView("search")}>
+              <Icon name="arrow-left" size={15} /> Buscar
+            </button>
           )}
         </div>
       </header>
 
       {updateBanner && !isFullscreen && (
         <div className="update-banner">
-          <span>✨ Nueva versión <strong>v{updateBanner.latestVersion}</strong> disponible</span>
+          <span className="icon-row">
+            <Icon name="sparkles" size={16} /> Nueva versión <strong>v{updateBanner.latestVersion}</strong> disponible
+          </span>
           <div className="update-banner-actions">
             <button
               className="update-download-btn"
@@ -530,9 +537,11 @@ export default function App() {
                 else window.open(url, "_blank");
               }}
             >
-              ⬇️ Descargar
+              <Icon name="download" size={14} /> Descargar
             </button>
-            <button className="update-dismiss-btn" onClick={() => setUpdateBanner(null)}>✕</button>
+            <button className="update-dismiss-btn" onClick={() => setUpdateBanner(null)} aria-label="Cerrar aviso">
+              <Icon name="x" size={14} />
+            </button>
           </div>
         </div>
       )}
@@ -595,9 +604,9 @@ export default function App() {
             />
             <div className="mini-info" onClick={() => setView("player")} style={{ cursor: "pointer" }}>
               <p className="mini-title">{currentSong.parsed_title}</p>
-              {singerName && <p className="mini-singer">👤 {singerName}</p>}
+              {singerName && <p className="mini-singer"><Icon name="user" size={12} /> {singerName}</p>}
             </div>
-            <button className="mini-tv-btn" onClick={() => {
+            <button className="mini-tv-btn" title="Abrir en TV" onClick={() => {
               if (window.electronAPI) window.electronAPI.openTV({
                 activeLine,
                 activeWord,
@@ -608,16 +617,18 @@ export default function App() {
                 nextSong: queue[0] || null,
                 venueName: settings.venueName || "",
               });
-            }}>📺</button>
+            }}><Icon name="tv" size={16} /></button>
           </div>
           <div className="mini-controls">
             <input type="range" className="mini-progress" min={0} max={duration || 100} step={0.1} value={currentTime} onChange={e => handleSeek(parseFloat(e.target.value))} />
             <div className="mini-btns">
-              <button className="mini-play-btn" onClick={togglePlay}>{playing ? "⏸" : "▶"}</button>
+              <button className="mini-play-btn" onClick={togglePlay} aria-label={playing ? "Pausar" : "Reproducir"}>
+                <Icon name={playing ? "pause" : "play"} size={13} />
+              </button>
               <span className="mini-time">{formatTime(currentTime)} / {formatTime(duration)}</span>
-              <span>🔈</span>
+              <Icon name="volume-low" size={14} />
               <input type="range" className="mini-volume" min={0} max={1} step={0.01} value={volume} onChange={e => handleVolume(parseFloat(e.target.value))} />
-              <span>🔊</span>
+              <Icon name="volume-high" size={14} />
             </div>
           </div>
         </div>
@@ -630,18 +641,22 @@ export default function App() {
             <p className="countdown-label">Siguiente canción en</p>
             <div className="countdown-number">{countdown.seconds}</div>
             <p className="countdown-song">
-              {countdown.nextSong?.singer && <span className="countdown-singer">👤 {countdown.nextSong.singer} — </span>}
+              {countdown.nextSong?.singer && (
+                <span className="countdown-singer"><Icon name="user" size={15} /> {countdown.nextSong.singer} — </span>
+              )}
               <strong>{countdown.nextSong?.parsed_title || countdown.nextSong?.title}</strong>
             </p>
             <button className="countdown-skip" onClick={() => { setCountdown(null); handlePlayFromQueue(countdown.nextSong); }}>
-              ▶ Reproducir ahora
+              <Icon name="play" size={14} /> Reproducir ahora
             </button>
           </div>
         </div>
       )}
 
       {/* Settings button */}
-      <button className="settings-fab" onClick={() => setShowSettings(true)}>⚙️</button>
+      <button className="settings-fab" onClick={() => setShowSettings(true)} title="Ajustes">
+        <Icon name="settings" size={20} />
+      </button>
 
       {showSettings && (
         <Settings

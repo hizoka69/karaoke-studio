@@ -1,4 +1,5 @@
 import { API } from "./api";
+import Icon from "./Icons";
 
 export default function Queue({ onPlaySong, queue = [], onQueueChange }) {
   const handlePlay = (item) => {
@@ -19,7 +20,7 @@ export default function Queue({ onPlaySong, queue = [], onQueueChange }) {
   return (
     <div className="queue-panel">
       <div className="queue-panel-header">
-        <span>📋 Cola de canciones</span>
+        <span><Icon name="list-music" size={15} /> Cola de canciones</span>
         <span className="queue-panel-count">{queue.length} pendientes</span>
       </div>
       <div className="queue-panel-list">
@@ -30,13 +31,21 @@ export default function Queue({ onPlaySong, queue = [], onQueueChange }) {
             <div className="queue-panel-info">
               <p className="queue-panel-title">{item.parsed_title || item.title}</p>
               <p className="queue-panel-singer">
-                👤 {item.singer || "Sin nombre"}
-                {item.withKaraoke && <span className="queue-karaoke-badge"> 🎤 Full karaoke</span>}
+                <Icon name="user" size={12} /> {item.singer || "Sin nombre"}
+                {item.withKaraoke && (
+                  <span className="queue-karaoke-badge">
+                    <Icon name="mic" size={12} /> Full karaoke
+                  </span>
+                )}
               </p>
             </div>
             <div className="queue-panel-actions">
-              <button className="queue-play-btn" onClick={() => handlePlay(item)}>▶ Poner</button>
-              <button className="queue-remove-btn" onClick={() => handleRemove(item.id)}>✕</button>
+              <button className="queue-play-btn" onClick={() => handlePlay(item)}>
+                <Icon name="play" size={12} /> Poner
+              </button>
+              <button className="queue-remove-btn" onClick={() => handleRemove(item.id)} aria-label="Quitar de la cola">
+                <Icon name="x" size={13} />
+              </button>
             </div>
           </div>
         ))}
