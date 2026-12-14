@@ -382,17 +382,19 @@ export default function Player({
     }
   };
 
-  const handleTranscribe = async (force = false) => {
+  const handleTranscribe = async (force = false, plainLyrics = null) => {
     setTranscribeStatus("processing");
     try {
+      const payload = { video_id: song.video_id, force };
+      if (plainLyrics) payload.plain_lyrics = plainLyrics;
       const res = await fetch(`${API}/transcribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ video_id: song.video_id, force }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (!force && (data.status === "done" || data.lines?.length > 0)) {
+      if (!force && !plainLyrics && (data.status === "done" || data.lines?.length > 0)) {
         setTranscribeStatus("done");
         onLyricsChange(data);
         refreshSeparationStatus(song.video_id);
@@ -463,12 +465,20 @@ export default function Player({
               <h2 className="player-song-title">{song.parsed_title}</h2>
               <p className="player-artist">{song.parsed_artist}</p>
               <div className="player-badges">
-                {lyrics?.source === "whisper" && (
-                  <span className="badge badge-whisper">
-                    🤖 IA {lyrics?.audio_source === "vocals" ? "(voz aislada)" : ""}
+                {lyrics?.source === "aligned" && (
+                  <span
+                    className="badge badge-aligned"
+                    title={lyrics.alignment_confidence ? `Confianza de alineación: ${Math.round(lyrics.alignment_confidence * 100)}%` : ""}
+                  >
+                    ✨ Letra oficial alineada (IA)
                   </span>
                 )}
-                {lyrics?.synced && lyrics?.source !== "whisper" && (
+                {lyrics?.source === "whisper" && (
+                  <span className="badge badge-whisper">
+                    🤖 IA {lyrics?.model ? `(${lyrics.model}${lyrics?.audio_source === "vocals" ? " · voz aislada" : ""})` : lyrics?.audio_source === "vocals" ? "(voz aislada)" : ""}
+                  </span>
+                )}
+                {lyrics?.synced && lyrics?.source !== "whisper" && lyrics?.source !== "aligned" && (
                   <span className="badge badge-sync">🎵 Letra sincronizada</span>
                 )}
                 {lyrics?.found && !lyrics?.synced && (
@@ -476,8 +486,11 @@ export default function Player({
                 )}
                 {lyrics && !lyrics.found && <span className="badge badge-none">Sin letra</span>}
                 {canUpgradePlainLyrics && (
-                  <button className="badge-action-btn" onClick={() => handleTranscribe(false)}>
-                    🤖 Sincronizar con Whisper
+                  <button
+                    className="badge-action-btn"
+                    onClick={() => handleTranscribe(true, lyrics?.plain_text || null)}
+                  >
+                    ✨ Alinear letra oficial con IA
                   </button>
                 )}
                 {canImproveWhisperFromVocals && (
@@ -486,7 +499,7 @@ export default function Player({
                   </button>
                 )}
                 {transcribeStatus === "processing" && !lyricsEmpty && (
-                  <span className="badge badge-whisper">⏳ Transcribiendo con Whisper...</span>
+                  <span className="badge badge-whisper">⏳ Sincronizando con IA...</span>
                 )}
               </div>
             </div>
@@ -547,7 +560,7 @@ export default function Player({
                 {transcribeStatus === "idle" && <button className="whisper-btn" onClick={() => handleTranscribe(false)}>🤖 Generar con IA (Whisper)</button>}
                 {transcribeStatus === "processing" && (
                   <div className="sep-processing">
-                    <span className="spinner" /><span>Transcribiendo con Whisper...</span><small>1-2 minutos (aísla voz si hay GPU)</small>
+                    <span className="spinner" /><span>Transcribiendo con IA...</span><small>15-45 segundos (faster-whisper + voz aislada)</small>
                   </div>
                 )}
                 {transcribeStatus === "error" && (

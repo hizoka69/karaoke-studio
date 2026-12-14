@@ -77,16 +77,21 @@ function SongMenu({ song, onClose }) {
         }).catch(() => {});
       }
 
-      // 4. Check lyrics using parsed artist, title & duration - only run Whisper if no lyrics found
+      // 4. Check lyrics - transcribe if missing, or force-align if LRCLIB only has plain lyrics
       const durParam = song.duration ? `&duration=${encodeURIComponent(song.duration)}` : "";
       fetch(`${API}/lyrics?artist=${encodeURIComponent(parsed_artist)}&title=${encodeURIComponent(parsed_title)}&video_id=${encodeURIComponent(song.video_id)}${durParam}`)
         .then(r => (r.ok ? r.json() : null))
         .then(data => {
-          if (data && (!data.found || (!data.synced && !data.lines?.length))) {
+          if (!data) return;
+          if (!data.found || !data.synced) {
+            const body = { video_id: song.video_id };
+            if (data.found && !data.synced && data.plain_text) {
+              body.plain_lyrics = data.plain_text;
+            }
             fetch(`${API}/transcribe`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ video_id: song.video_id }),
+              body: JSON.stringify(body),
             }).catch(() => {});
           }
         })

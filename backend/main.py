@@ -18,7 +18,7 @@ from config import (
 from downloader import download_audio, search_songs
 from lyrics import get_lyrics
 from separator import separate_vocals
-from transcriber import transcribe_audio
+from transcriber import get_active_engine, transcribe_audio
 from pitcher import shift_pitch
 
 # ─── App setup ───────────────────────────────────────────
@@ -37,6 +37,8 @@ DEFAULT_SETTINGS = {
     "windowMode": "windowed",
     "venueName": "",
     "countdownSeconds": 10,
+    "whisperModel": "medium",
+    "whisperLanguage": "auto",
 }
 
 separation_status = {}
@@ -76,12 +78,15 @@ def system_info():
 
     cuda = bool(torch.cuda.is_available())
     gpu_name = torch.cuda.get_device_name(0) if cuda else None
+    saved_settings = load_settings_data()
     return {
         "python": sys.version.split()[0],
         "torch": getattr(torch, "__version__", "unknown"),
         "cuda": cuda,
         "gpu_name": gpu_name,
         "yt_dlp": getattr(getattr(yt_dlp, "version", None), "__version__", "unknown"),
+        "whisper_engine": get_active_engine(),
+        "whisper_model": saved_settings.get("whisperModel", "medium"),
         "ffmpeg": get_ffmpeg_path(),
         "cache_base": CACHE_BASE,
     }
@@ -168,25 +173,40 @@ def run_separation(video_id: str):
         separation_status[video_id] = {"status": "error", "detail": str(e)}
 
 
-# ─── Whisper Transcription ───────────────────────────────
+# ─── Whisper Transcription & Forced Alignment ────────────
 @app.post("/transcribe")
 def transcribe_song(data: dict, background_tasks: BackgroundTasks):
     video_id = data.get("video_id")
     force = bool(data.get("force", False))
+    plain_lyrics = data.get("plain_lyrics")
     if not video_id:
         raise HTTPException(status_code=400, detail="video_id required")
+
+    saved_settings = load_settings_data()
+    model_name = data.get("model") or saved_settings.get("whisperModel", "medium")
+    language = data.get("language") or saved_settings.get("whisperLanguage", "auto")
 
     cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
     if not force and os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
-            return {"status": "done", **json.load(f)}
+            cached = json.load(f)
+        # Re-run if official plain_lyrics were provided and cache wasn't aligned yet
+        if not plain_lyrics or cached.get("source") == "aligned":
+            return {"status": "done", **cached}
 
     existing = transcription_status.get(video_id)
     if existing and existing.get("status") == "processing":
         return existing
 
     transcription_status[video_id] = {"status": "processing"}
-    background_tasks.add_task(run_transcription, video_id, force)
+    background_tasks.add_task(
+        run_transcription,
+        video_id,
+        model_name,
+        language,
+        plain_lyrics,
+        force or bool(plain_lyrics),
+    )
     return {"status": "processing"}
 
 
@@ -202,9 +222,21 @@ def transcription_status_check(video_id: str):
     return existing or {"status": "not_started"}
 
 
-def run_transcription(video_id: str, force: bool = False):
+def run_transcription(
+    video_id: str,
+    model_name: str = "medium",
+    language: str = "auto",
+    plain_lyrics: str = None,
+    force: bool = False,
+):
     try:
-        result = transcribe_audio(video_id, force=force)
+        result = transcribe_audio(
+            video_id,
+            model_name=model_name,
+            language=language,
+            plain_lyrics=plain_lyrics,
+            force=force,
+        )
         transcription_status[video_id] = {"status": "done", **result}
     except Exception as e:
         transcription_status[video_id] = {"status": "error", "detail": str(e)}

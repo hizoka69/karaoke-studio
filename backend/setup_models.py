@@ -3,7 +3,6 @@ import json
 import os
 import sys
 
-# Ensure backend directory is importable
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -24,12 +23,18 @@ def main():
     get_model(demucs_model)
     emit(f"Modelo Demucs ({demucs_model}) listo", 50)
 
-    emit(f"Descargando modelo de transcripción Whisper ({whisper_model})...", 60)
-    import whisper
+    emit(f"Descargando modelo faster-whisper ({whisper_model})...", 60)
+    try:
+        from faster_whisper import WhisperModel
 
-    # Download weights on CPU to avoid unnecessary VRAM spike during first-run setup
-    whisper.load_model(whisper_model, device="cpu")
-    emit(f"Modelo Whisper ({whisper_model}) listo", 100)
+        WhisperModel(whisper_model, device="cpu", compute_type="int8")
+        emit(f"Modelo faster-whisper ({whisper_model}) listo", 100)
+    except ImportError:
+        import whisper
+
+        compat = "turbo" if whisper_model == "large-v3-turbo" else whisper_model
+        whisper.load_model(compat, device="cpu")
+        emit(f"Modelo Whisper ({compat}) listo", 100)
 
 
 if __name__ == "__main__":

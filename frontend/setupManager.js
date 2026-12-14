@@ -16,7 +16,7 @@ const CORE_PACKAGES = [
   'requests>=2.32.0',
   'yt-dlp>=2026.0.0',
   'demucs>=4.0.1',
-  'openai-whisper>=20240930',
+  'faster-whisper>=1.1.0',
   'soundfile>=0.12.1',
 ]
 

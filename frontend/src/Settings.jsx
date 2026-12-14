@@ -7,6 +7,23 @@ const DEFAULTS = {
   windowMode: "windowed",
   venueName: "",
   countdownSeconds: 10,
+  whisperModel: "medium",
+  whisperLanguage: "auto",
+};
+
+const WHISPER_MODELS = {
+  small:            { label: "Small", desc: "Más rápido · menos RAM/VRAM" },
+  medium:           { label: "Medium", desc: "Equilibrado (recomendado)" },
+  "large-v3-turbo": { label: "Large v3 Turbo", desc: "Máxima precisión en español" },
+};
+
+const WHISPER_LANGUAGES = {
+  auto: "Automático",
+  es:   "Español",
+  en:   "Inglés",
+  pt:   "Portugués",
+  ja:   "Japonés",
+  ko:   "Coreano",
 };
 
 const COLORS = {
@@ -243,6 +260,46 @@ export default function Settings({ onClose, onSettingsChange }) {
             </div>
           </div>
 
+          {/* Inteligencia Artificial */}
+          <div className="settings-section">
+            <h3 className="settings-section-title">🤖 Inteligencia Artificial (Whisper)</h3>
+
+            <div className="settings-item">
+              <label className="settings-label">Modelo de transcripción / alineación</label>
+              <div className="option-row">
+                {Object.entries(WHISPER_MODELS).map(([key, val]) => (
+                  <button
+                    key={key}
+                    className={`option-btn ${settings.whisperModel === key ? "active" : ""}`}
+                    onClick={() => update("whisperModel", key)}
+                    title={val.desc}
+                  >
+                    {val.label}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-hint">
+                {WHISPER_MODELS[settings.whisperModel]?.desc || WHISPER_MODELS.medium.desc}. El primer uso descarga el modelo elegido automáticamente.
+              </p>
+            </div>
+
+            <div className="settings-item">
+              <label className="settings-label">Idioma preferido</label>
+              <div className="option-row">
+                {Object.entries(WHISPER_LANGUAGES).map(([key, label]) => (
+                  <button
+                    key={key}
+                    className={`option-btn ${settings.whisperLanguage === key ? "active" : ""}`}
+                    onClick={() => update("whisperLanguage", key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-hint">Usa "Automático" para todo tipo de canciones o fija "Español" para evitar confusiones en intros.</p>
+            </div>
+          </div>
+
           {/* Sistema */}
           <div className="settings-section">
             <h3 className="settings-section-title">💾 Sistema</h3>
@@ -292,6 +349,7 @@ export default function Settings({ onClose, onSettingsChange }) {
                 <label className="settings-label">Motor de IA y entorno</label>
                 <div className="system-info-card">
                   <div><strong>Aceleración:</strong> {systemInfo.cuda ? `⚡ CUDA (${systemInfo.gpu_name})` : "🖥️ CPU"}</div>
+                  <div><strong>Motor Whisper:</strong> {systemInfo.whisper_engine || "openai-whisper"} · modelo <code>{settings.whisperModel}</code></div>
                   <div><strong>Python / PyTorch:</strong> {systemInfo.python} · {systemInfo.torch}</div>
                   <div><strong>YouTube (yt-dlp):</strong> {systemInfo.yt_dlp}</div>
                 </div>

@@ -1,36 +1,144 @@
+import gc
 import json
 import os
 import threading
 import torch
-import whisper
 
+from aligner import align_plain_lyrics_to_words
 from config import AUDIO_CACHE_DIR, LYRICS_CACHE_DIR as LYRICS_CACHE, ensure_ffmpeg_in_path
 from separator import separate_vocals
 
+ALLOWED_MODELS = ("small", "medium", "large-v3-turbo")
+
 _MODEL_LOCK = threading.Lock()
-_MODEL_CACHE = {"name": None, "device": None, "model": None}
+_MODEL_CACHE = {"engine": None, "name": None, "device": None, "model": None}
+_DLL_HANDLES = []
+_CUDA_DLLS_REGISTERED = False
 
 
-def _get_whisper_model(model_name: str, device: str):
-    """Load Whisper model once and reuse across transcriptions."""
+def _register_cuda_dlls() -> None:
+    """Expose PyTorch's bundled CUDA 12 / cuDNN 9 DLLs so CTranslate2/faster-whisper uses GPU on Windows."""
+    global _CUDA_DLLS_REGISTERED
+    if _CUDA_DLLS_REGISTERED or os.name != "nt":
+        return
+    _CUDA_DLLS_REGISTERED = True
+
+    candidates = []
+    try:
+        torch_lib = os.path.join(os.path.dirname(os.path.abspath(torch.__file__)), "lib")
+        if os.path.isdir(torch_lib):
+            candidates.append(torch_lib)
+    except Exception:
+        pass
+
+    # Also check nvidia/*/bin folders if installed as separate wheels
+    try:
+        site_dir = os.path.dirname(os.path.dirname(os.path.abspath(torch.__file__)))
+        nvidia_dir = os.path.join(site_dir, "nvidia")
+        if os.path.isdir(nvidia_dir):
+            for entry in os.listdir(nvidia_dir):
+                bin_dir = os.path.join(nvidia_dir, entry, "bin")
+                if os.path.isdir(bin_dir):
+                    candidates.append(bin_dir)
+    except Exception:
+        pass
+
+    current_path = os.environ.get("PATH", "")
+    path_parts = current_path.split(os.pathsep)
+    for directory in candidates:
+        if directory not in path_parts:
+            path_parts.insert(0, directory)
+        if hasattr(os, "add_dll_directory"):
+            try:
+                _DLL_HANDLES.append(os.add_dll_directory(directory))
+            except OSError:
+                pass
+    os.environ["PATH"] = os.pathsep.join(path_parts)
+
+
+def get_active_engine() -> str:
+    """Return preferred installed Whisper backend: 'faster-whisper' or 'openai-whisper'."""
+    _register_cuda_dlls()
+    try:
+        import faster_whisper  # noqa: F401
+        return "faster-whisper"
+    except ImportError:
+        pass
+    try:
+        import whisper  # noqa: F401
+        return "openai-whisper"
+    except ImportError:
+        return "none"
+
+
+def _clear_cached_model() -> None:
+    if _MODEL_CACHE["model"] is not None:
+        _MODEL_CACHE["model"] = None
+        _MODEL_CACHE["engine"] = None
+        _MODEL_CACHE["name"] = None
+        _MODEL_CACHE["device"] = None
+        gc.collect()
+        if torch.cuda.is_available():
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+
+
+def _get_faster_whisper_model(model_name: str, device: str):
+    _register_cuda_dlls()
+    from faster_whisper import WhisperModel
+
     with _MODEL_LOCK:
         if (
             _MODEL_CACHE["model"] is not None
+            and _MODEL_CACHE["engine"] == "faster-whisper"
             and _MODEL_CACHE["name"] == model_name
+            and _MODEL_CACHE["device"] == device
+        ):
+            return _MODEL_CACHE["model"], device
+
+        _clear_cached_model()
+
+        if device == "cuda":
+            for compute_type in ("int8_float16", "float16"):
+                try:
+                    print(f"[faster-whisper] Cargando '{model_name}' en CUDA ({compute_type})...")
+                    model = WhisperModel(model_name, device="cuda", compute_type=compute_type)
+                    _MODEL_CACHE.update({"engine": "faster-whisper", "name": model_name, "device": "cuda", "model": model})
+                    return model, "cuda"
+                except Exception as e:
+                    print(f"[faster-whisper] CUDA ({compute_type}) falló: {e}")
+
+        print(f"[faster-whisper] Cargando '{model_name}' en CPU (int8)...")
+        model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        _MODEL_CACHE.update({"engine": "faster-whisper", "name": model_name, "device": "cpu", "model": model})
+        return model, "cpu"
+
+
+def _get_openai_whisper_model(model_name: str, device: str):
+    import whisper
+
+    # openai-whisper uses "turbo" alias for large-v3-turbo
+    compat_name = "turbo" if model_name == "large-v3-turbo" else model_name
+    with _MODEL_LOCK:
+        if (
+            _MODEL_CACHE["model"] is not None
+            and _MODEL_CACHE["engine"] == "openai-whisper"
+            and _MODEL_CACHE["name"] == compat_name
             and _MODEL_CACHE["device"] == device
         ):
             return _MODEL_CACHE["model"]
 
-        print(f"[Whisper] Cargando modelo '{model_name}' en {device.upper()}...")
-        model = whisper.load_model(model_name, device=device)
-        _MODEL_CACHE["name"] = model_name
-        _MODEL_CACHE["device"] = device
-        _MODEL_CACHE["model"] = model
+        _clear_cached_model()
+        print(f"[openai-whisper] Cargando '{compat_name}' en {device.upper()}...")
+        model = whisper.load_model(compat_name, device=device)
+        _MODEL_CACHE.update({"engine": "openai-whisper", "name": compat_name, "device": device, "model": model})
         return model
 
 
 def _build_karaoke_lines(segments: list, max_words: int = 8, max_chars: int = 52, pause_gap_s: float = 0.55) -> list:
-    """Split Whisper word-timestamped segments into singable karaoke lines."""
+    """Split word-timestamped segments into singable karaoke lines."""
     lines = []
 
     def flush_words(word_buf: list):
@@ -99,20 +207,118 @@ def _build_karaoke_lines(segments: list, max_words: int = 8, max_chars: int = 52
     return lines
 
 
+def _extract_flat_words(segments: list) -> list:
+    words = []
+    for seg in segments or []:
+        for raw_w in seg.get("words") or []:
+            token = (raw_w.get("word") or "").strip()
+            if not token:
+                continue
+            w_start = int(round(float(raw_w.get("start", seg.get("start", 0))) * 1000))
+            w_end = int(round(float(raw_w.get("end", w_start / 1000.0)) * 1000))
+            words.append({"start": w_start, "end": max(w_start, w_end), "word": token})
+    return words
+
+
+def _run_asr(target_audio: str, model_name: str, device: str, language: str = None):
+    """Run ASR via faster-whisper (preferred) or openai-whisper (fallback)."""
+    engine = get_active_engine()
+    if engine == "faster-whisper":
+        model, used_device = _get_faster_whisper_model(model_name, device)
+        kwargs = {
+            "word_timestamps": True,
+            "condition_on_previous_text": False,
+            "no_speech_threshold": 0.55,
+            "beam_size": 5,
+            "vad_filter": True,
+            "vad_parameters": {"min_silence_duration_ms": 500},
+        }
+        if language:
+            kwargs["language"] = language
+
+        try:
+            seg_gen, info = model.transcribe(target_audio, **kwargs)
+            seg_list = list(seg_gen)
+        except Exception as e:
+            print(f"[faster-whisper] Reintentando sin VAD ({e})...")
+            kwargs.pop("vad_filter", None)
+            kwargs.pop("vad_parameters", None)
+            seg_gen, info = model.transcribe(target_audio, **kwargs)
+            seg_list = list(seg_gen)
+
+        segments = []
+        full_text_parts = []
+        for seg in seg_list:
+            text = (seg.text or "").strip()
+            if text:
+                full_text_parts.append(text)
+            seg_words = []
+            if seg.words:
+                for w in seg.words:
+                    seg_words.append({
+                        "start": float(w.start),
+                        "end": float(w.end),
+                        "word": w.word,
+                    })
+            segments.append({
+                "start": float(seg.start),
+                "end": float(seg.end),
+                "text": text,
+                "words": seg_words,
+            })
+
+        return {
+            "engine": "faster-whisper",
+            "device": used_device,
+            "language": getattr(info, "language", "") or (language or ""),
+            "segments": segments,
+            "text": " ".join(full_text_parts),
+        }
+
+    if engine == "openai-whisper":
+        model = _get_openai_whisper_model(model_name, device)
+        kwargs = {
+            "word_timestamps": True,
+            "condition_on_previous_text": False,
+            "no_speech_threshold": 0.55,
+            "fp16": (device == "cuda"),
+            "verbose": False,
+        }
+        if language:
+            kwargs["language"] = language
+
+        result = model.transcribe(target_audio, **kwargs)
+        return {
+            "engine": "openai-whisper",
+            "device": device,
+            "language": result.get("language", "") or (language or ""),
+            "segments": result.get("segments", []),
+            "text": (result.get("text") or "").strip(),
+        }
+
+    raise Exception("No hay motor Whisper instalado (instala faster-whisper u openai-whisper)")
+
+
 def transcribe_audio(
     video_id: str,
     model_name: str = "medium",
+    language: str = None,
+    plain_lyrics: str = None,
     force: bool = False,
     auto_separate_on_cuda: bool = True,
 ) -> dict:
-    """Transcribe audio using Whisper, preferring isolated vocals and returning word-synced lyrics."""
+    """Transcribe audio (or force-align official plain lyrics) using faster-whisper on isolated vocals."""
     ensure_ffmpeg_in_path()
+
+    if model_name not in ALLOWED_MODELS:
+        model_name = "medium"
+    clean_lang = None if not language or language == "auto" else language.strip().lower()
 
     mix_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}.mp3")
     vocals_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_vocals.mp3")
     cache_file = os.path.join(LYRICS_CACHE, f"whisper_{video_id}.json")
 
-    if not force and os.path.exists(cache_file):
+    if not force and not plain_lyrics and os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
             return json.load(f)
 
@@ -121,7 +327,6 @@ def transcribe_audio(
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    # Prefer isolated vocals stem for dramatically higher accuracy on music
     audio_source = "mix"
     target_audio = mix_file
     if os.path.exists(vocals_file):
@@ -137,19 +342,33 @@ def transcribe_audio(
         except Exception as e:
             print(f"[Whisper] No se pudo aislar voz previa ({e}), usando mezcla original")
 
-    print(f"[Whisper] Usando {device.upper()} sobre pista '{audio_source}' ({video_id})...")
-    model = _get_whisper_model(model_name, device)
-
-    result = model.transcribe(
-        target_audio,
-        word_timestamps=True,
-        condition_on_previous_text=False,
-        no_speech_threshold=0.55,
-        fp16=(device == "cuda"),
-        verbose=False,
+    print(
+        f"[Whisper] Motor={get_active_engine()} | Modelo={model_name} | "
+        f"Pista={audio_source} | Idioma={clean_lang or 'auto'} | {video_id}"
     )
+    asr = _run_asr(target_audio, model_name=model_name, device=device, language=clean_lang)
 
-    lines = _build_karaoke_lines(result.get("segments", []))
+    # Attempt forced alignment when official plain lyrics from LRCLIB are supplied
+    aligned = None
+    if plain_lyrics and plain_lyrics.strip():
+        flat_words = _extract_flat_words(asr["segments"])
+        aligned = align_plain_lyrics_to_words(plain_lyrics, flat_words)
+        if aligned:
+            print(
+                f"[Aligner] Letra oficial alineada ({aligned['anchored_words']}/{aligned['total_words']} "
+                f"palabras ancladas, confianza {aligned['matched_ratio']:.0%})"
+            )
+        else:
+            print("[Aligner] Confianza insuficiente para alinear letra oficial; usando transcripción directa")
+
+    if aligned:
+        lines = aligned["lines"]
+        source = "aligned"
+        plain_out = plain_lyrics.strip()
+    else:
+        lines = _build_karaoke_lines(asr["segments"])
+        source = "whisper"
+        plain_out = asr["text"]
 
     output = {
         "found": True,
@@ -157,18 +376,22 @@ def transcribe_audio(
         "title": "",
         "synced": True,
         "word_synced": any("words" in line for line in lines),
-        "source": "whisper",
+        "source": source,
+        "engine": asr["engine"],
+        "model": model_name,
         "audio_source": audio_source,
-        "language": result.get("language", ""),
+        "language": asr["language"],
         "lines": lines,
-        "plain_text": result.get("text", "").strip(),
+        "plain_text": plain_out,
     }
+    if aligned:
+        output["alignment_confidence"] = aligned["matched_ratio"]
 
     os.makedirs(LYRICS_CACHE, exist_ok=True)
     with open(cache_file, "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
 
-    print(f"[Whisper] Listo — {len(lines)} líneas ({audio_source})")
+    print(f"[Whisper] Listo — {len(lines)} líneas ({source}, {asr['engine']})")
     return output
 
 

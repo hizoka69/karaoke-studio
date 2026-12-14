@@ -37,6 +37,7 @@ def main():
         "python_version": sys.version.split()[0],
         "python_executable": sys.executable,
         "packages": {},
+        "whisper_engine": "none",
         "cuda_available": False,
         "gpu_name": None,
         "ffmpeg": None,
@@ -51,7 +52,6 @@ def main():
         ("torch", "torch"),
         ("torchaudio", "torchaudio"),
         ("demucs", "demucs"),
-        ("whisper", "whisper"),
     ]
 
     for label, mod_name in required:
@@ -64,6 +64,31 @@ def main():
         except Exception as e:
             report["ok"] = False
             report["errors"].append(f"{label}: {e}")
+
+    # Accept faster-whisper (preferred) or openai-whisper (legacy fallback)
+    whisper_ok = False
+    try:
+        import faster_whisper
+
+        report["packages"]["faster_whisper"] = getattr(faster_whisper, "__version__", "installed")
+        report["whisper_engine"] = "faster-whisper"
+        whisper_ok = True
+    except Exception:
+        pass
+
+    try:
+        import whisper
+
+        report["packages"]["openai_whisper"] = getattr(whisper, "__version__", "installed")
+        if not whisper_ok:
+            report["whisper_engine"] = "openai-whisper"
+            whisper_ok = True
+    except Exception:
+        pass
+
+    if not whisper_ok:
+        report["ok"] = False
+        report["errors"].append("whisper: neither faster_whisper nor openai-whisper is installed")
 
     try:
         import torch
