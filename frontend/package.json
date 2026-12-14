@@ -10,7 +10,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "electron:dev": "electron .",
-    "electron:build": "vite build && electron-builder build --win --dir"
+    "electron:setup-preview": "electron . --setup",
+    "electron:build": "vite build && electron-builder build --win --dir",
+    "electron:installer": "vite build && electron-builder build --win nsis"
   },
   "dependencies": {
     "react": "^18.3.0",
@@ -29,11 +31,27 @@
     "directories": {
       "output": "dist-electron"
     },
+    "files": [
+      "dist/**/*",
+      "electron.js",
+      "setupManager.js",
+      "preload.js",
+      "package.json"
+    ],
     "win": {
-      "target": "dir",
+      "target": [
+        "nsis",
+        "dir"
+      ],
       "icon": "public/icon.ico",
       "publisherName": "Hizoka",
       "legalTrademarks": "Hizoka"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     },
     "extraFiles": [
       {
@@ -46,15 +64,10 @@
         "from": "../backend",
         "to": "backend",
         "filter": [
-          "**/*",
-          "!__pycache__/**",
-          "!dist/**",
-          "!*.pyc",
-          "!build/**",
-          "!venv312/**",
-          "!get-pip.py",
+          "*.py",
           "!launcher.py",
-          "!KaraokeStudio.spec"
+          "!get-pip.py",
+          "requirements.txt"
         ]
       }
     ],

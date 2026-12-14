@@ -4,6 +4,7 @@ import Search from "./Search";
 import Player from "./Player";
 import TVDisplay from "./TVDisplay";
 import Queue from "./Queue";
+import SetupWizard from "./SetupWizard";
 import Settings, { loadSettings, loadSettingsFromBackend } from "./Settings";
 import "./styles.css";
 
@@ -40,6 +41,11 @@ export default function App() {
   const [lastQuery, setLastQuery] = useState("");
   const [lastResults, setLastResults] = useState([]);
   const [isTV, setIsTV] = useState(false);
+  const [isSetup, setIsSetup] = useState(
+    () =>
+      Boolean(window.electronAPI?.isSetup?.()) ||
+      new URLSearchParams(window.location.search).get("setup") === "1"
+  );
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(1);
   const [vocalGuideVolume, setVocalGuideVolume] = useState(0);
@@ -83,6 +89,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (isSetup) return;
     const tvMode =
       window.electronAPI?.isTV?.() ||
       new URLSearchParams(window.location.search).get("tv") === "1";
@@ -97,7 +104,7 @@ export default function App() {
         window.electronAPI.setWindowMode(s.windowMode);
       }
     });
-  }, []);
+  }, [isSetup]);
 
   useEffect(() => () => {
     clearKaraokePoll();
@@ -105,10 +112,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (isSetup) return;
     fetchQueue();
     const interval = setInterval(fetchQueue, 3000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isSetup]);
 
   // 60 FPS smooth playhead loop + vocal guide drift correction
   useEffect(() => {
@@ -420,6 +428,7 @@ export default function App() {
     return `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, "0")}`;
   };
 
+  if (isSetup) return <SetupWizard />;
   if (isTV) return <TVDisplay />;
 
   return (

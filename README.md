@@ -1,108 +1,89 @@
-# 🎤 Karaoke Studio — Fase 1
+# 🎤 Karaoke Studio by Hizoka
 
-App de karaoke personal con búsqueda en tiempo real, descarga de audio y letras sincronizadas.
-
----
-
-## ✅ Requisitos previos
-
-- Python 3.10+
-- Node.js 18+
-- **ffmpeg** instalado en el sistema (necesario para yt-dlp)
-
-### Instalar ffmpeg
-
-**Windows:**
-```
-winget install ffmpeg
-```
-O descárgalo desde https://ffmpeg.org/download.html y agrégalo al PATH.
-
-**Mac:**
-```
-brew install ffmpeg
-```
-
-**Linux:**
-```
-sudo apt install ffmpeg
-```
+Aplicación de escritorio para karaoke con búsqueda en YouTube, letras sincronizadas (LRCLIB), transcripción IA palabra por palabra (Whisper sobre voz aislada), separación de voces con IA (Demucs), mezclador de Voz Guía, cambio de tono, cola para modo bar y proyección en segunda pantalla/TV.
 
 ---
 
-## 🚀 Instalación y arranque
+## ✨ Funcionalidades principales
 
-### 1. Backend (Python)
+- **Búsqueda y descarga desde YouTube (`yt-dlp`)** con caché local instantánea.
+- **Letras sincronizadas (`LRCLIB`)** con limpieza inteligente de títulos de YouTube, búsqueda invertida (`Título - Artista`) y puntaje por duración.
+- **Transcripción IA (`Whisper`)** sobre la pista de voz aislada (`_vocals.mp3`), caché de modelo en memoria y resaltado **palabra por palabra a 60 FPS**.
+- **Separación de voces (`Demucs htdemucs`)** + **slider de Voz Guía (0%–100%)** sincronizado con la instrumental.
+- **Cambio de tono (`±6` semitonos)** con `FFmpeg + librubberband` sin alterar la velocidad ni la sincronización (también transpone la Voz Guía).
+- **Ajuste de desfase de letra (`⏱️ Sync ±0.25s`)** guardado por canción.
+- **Modo Cola / Bar + Pantalla TV** con detección automática de monitor externo, nombre del local y cuenta regresiva.
+- **Configuración automatizada al primer inicio**: instalador liviano (~100 MB) que detecta GPU NVIDIA (CUDA) vs CPU, instala Python 3.12 (`uv`), dependencias, `ffmpeg` y modelos automáticamente.
 
-```bash
+---
+
+## 🚀 Desarrollo local
+
+### 1. Backend (Python 3.12)
+
+```powershell
 cd backend
 pip install -r requirements.txt
+# Para GPU NVIDIA CUDA 12.1:
+# pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu121
 python main.py
 ```
 
-El servidor queda corriendo en: **http://localhost:8000**
+El servidor corre en **http://localhost:8765**.
 
-### 2. Frontend (React)
+### 2. Frontend + Electron
 
-Abre otra terminal:
-
-```bash
+```powershell
 cd frontend
 npm install
-npm run dev
+npm run build
+npm run electron:dev
 ```
 
-La app queda en: **http://localhost:3000**
+### 3. Previsualizar la pantalla de configuración automática
 
----
+```powershell
+cd frontend
+npm run electron:setup-preview
+```
 
-## 🎯 Cómo usar
+### 4. Generar instalador liviano de Windows
 
-1. Abre **http://localhost:3000** en el navegador
-2. Escribe el nombre de una canción o artista
-3. Haz clic en el resultado que quieras
-4. Espera la descarga (primera vez ~10 segundos)
-5. ¡Canta con la letra sincronizada en pantalla!
+```powershell
+cd frontend
+npm run electron:installer
+```
 
-> 💡 La segunda vez que abras la misma canción carga **instantáneo** (caché local)
+El instalador se genera en `frontend/dist-electron/` sin incluir `python-embed`, `ffmpeg.exe` ni caché personal; al abrirse por primera vez en otro PC, el asistente descarga y verifica todo automáticamente en `%APPDATA%\Karaoke Studio\runtime`.
 
 ---
 
 ## 📁 Estructura
 
-```
+```text
 karaoke-app/
 ├── backend/
-│   ├── main.py          ← Servidor FastAPI
-│   ├── downloader.py    ← Descarga con yt-dlp
-│   ├── lyrics.py        ← Letras de LRCLIB
+│   ├── config.py        ← Rutas centralizadas y detección de ffmpeg
+│   ├── main.py          ← API FastAPI (no bloqueante)
+│   ├── downloader.py    ← Búsqueda y descarga con yt-dlp
+│   ├── lyrics.py        ← LRCLIB con scoring por duración y parser LRC
+│   ├── separator.py     ← Separación de voces con Demucs (htdemucs)
+│   ├── transcriber.py   ← Whisper sobre voz aislada + timestamps por palabra
+│   ├── pitcher.py       ← Cambio de tono con FFmpeg rubberband
+│   ├── setup_models.py  ← Pre-descarga de modelos IA para el asistente
+│   ├── verify_env.py    ← Verificación de entorno, GPU y FFmpeg
 │   └── requirements.txt
-├── frontend/
-│   └── src/
-│       ├── App.jsx      ← App principal
-│       ├── Search.jsx   ← Buscador
-│       ├── Player.jsx   ← Reproductor + letras
-│       └── styles.css   ← Diseño
-└── cache/
-    ├── audio/           ← MP3 descargados
-    └── lyrics/          ← Letras guardadas
+└── frontend/
+    ├── electron.js      ← Proceso principal + healthcheck + TV IPC
+    ├── setupManager.js  ← Instalador automático (uv, Python 3.12, CUDA/CPU, FFmpeg)
+    ├── preload.js       ← Puente IPC seguro
+    └── src/
+        ├── App.jsx
+        ├── SetupWizard.jsx
+        ├── Search.jsx
+        ├── Player.jsx
+        ├── Queue.jsx
+        ├── TVDisplay.jsx
+        ├── Settings.jsx
+        └── styles.css
 ```
-
----
-
-## 🛣️ Próximas fases
-
-- **Fase 2:** Separación de voces con IA (Demucs) → pista sin voces
-- **Fase 3:** Detección de tono de tu voz, puntuación karaoke
-
----
-
-## 🔧 API del backend
-
-| Endpoint | Descripción |
-|----------|-------------|
-| `GET /search?q=...` | Busca canciones en YouTube |
-| `POST /download` | Descarga y cachea una canción |
-| `GET /lyrics?artist=...&title=...` | Obtiene letra sincronizada |
-| `GET /audio/{filename}` | Sirve el audio descargado |
-| `GET /cached` | Lista canciones en caché |
