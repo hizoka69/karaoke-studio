@@ -1,19 +1,7 @@
 import yt_dlp
 import os
-import sys
 
-def get_ffmpeg_path():
-    """Get ffmpeg path - local first, then system"""
-    # Check next to this script (for packaged app)
-    local = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ffmpeg.exe')
-    if os.path.exists(local):
-        return local
-    return 'ffmpeg'  # fallback to system
-
-import os as _os
-_SCRIPT_DIR = _os.path.dirname(_os.path.abspath(__file__)) if '__file__' in dir() else _os.getcwd()
-_CACHE_BASE = _os.environ.get('KARAOKE_CACHE', _os.path.join(_SCRIPT_DIR, '..', 'cache'))
-CACHE_DIR = _os.path.normpath(_os.path.join(_CACHE_BASE, 'audio'))
+from config import AUDIO_CACHE_DIR as CACHE_DIR, get_ffmpeg_path
 
 def search_songs(query: str, max_results: int = 15):
     """Search YouTube for songs and return results"""

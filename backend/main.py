@@ -5,8 +5,16 @@ import uvicorn
 import os
 import json
 import uuid
+import shutil
 from datetime import datetime
 
+from config import (
+    AUDIO_CACHE_DIR,
+    CACHE_BASE,
+    HISTORY_FILE,
+    LYRICS_CACHE_DIR,
+    SETTINGS_FILE,
+)
 from downloader import download_audio, search_songs
 from lyrics import get_lyrics
 from separator import separate_vocals
@@ -23,8 +31,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-CACHE_DIR = "../cache/audio"
-HISTORY_FILE = "../cache/history.json"
+DEFAULT_SETTINGS = {
+    "accentColor": "cyan",
+    "fontSize": "normal",
+    "windowMode": "windowed",
+    "venueName": "",
+    "countdownSeconds": 10,
+}
 
 separation_status = {}
 transcription_status = {}
@@ -34,48 +47,75 @@ queue_list = []
 current_song = {"song": None, "singer": None}
 
 
+def _safe_audio_path(filename: str) -> str:
+    """Resolve an audio filename strictly inside AUDIO_CACHE_DIR."""
+    if not filename or os.path.basename(filename) != filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    base_real = os.path.realpath(AUDIO_CACHE_DIR)
+    target_real = os.path.realpath(os.path.join(AUDIO_CACHE_DIR, filename))
+    try:
+        if os.path.commonpath([base_real, target_real]) != base_real:
+            raise HTTPException(status_code=400, detail="Invalid filename")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    return target_real
+
+
+# ─── Health ──────────────────────────────────────────────
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
 # ─── Search & Download ───────────────────────────────────
 @app.get("/search")
-async def search_song(q: str):
+def search_song(q: str):
     try:
         return {"results": search_songs(q)}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/download")
-async def download_song(data: dict):
+def download_song(data: dict):
     try:
         video_id = data.get("video_id")
         if not video_id:
             raise HTTPException(status_code=400, detail="video_id required")
         return download_audio(video_id, data.get("title", "unknown"))
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 # ─── Lyrics ──────────────────────────────────────────────
 @app.get("/lyrics")
-async def fetch_lyrics(artist: str, title: str, video_id: str = None):
+def fetch_lyrics(artist: str, title: str, video_id: str = None):
     try:
         return get_lyrics(artist, title, video_id)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 # ─── Vocal Separation ────────────────────────────────────
 @app.post("/separate")
-async def separate_song(data: dict, background_tasks: BackgroundTasks):
+def separate_song(data: dict, background_tasks: BackgroundTasks):
     video_id = data.get("video_id")
     if not video_id:
         raise HTTPException(status_code=400, detail="video_id required")
 
-    karaoke_file = os.path.join(CACHE_DIR, f"{video_id}_karaoke.mp3")
+    karaoke_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_karaoke.mp3")
     if os.path.exists(karaoke_file):
         return {"status": "cached", "karaoke": f"{video_id}_karaoke.mp3"}
 
-    if video_id in separation_status:
-        return separation_status[video_id]
+    existing = separation_status.get(video_id)
+    if existing and existing.get("status") == "processing":
+        return existing
 
     separation_status[video_id] = {"status": "processing"}
     background_tasks.add_task(run_separation, video_id)
@@ -83,14 +123,14 @@ async def separate_song(data: dict, background_tasks: BackgroundTasks):
 
 
 @app.get("/separate/status/{video_id}")
-async def separation_status_check(video_id: str):
-    karaoke_file = os.path.join(CACHE_DIR, f"{video_id}_karaoke.mp3")
+def separation_status_check(video_id: str):
+    karaoke_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}_karaoke.mp3")
     if os.path.exists(karaoke_file):
         return {"status": "done", "karaoke": f"{video_id}_karaoke.mp3"}
     return separation_status.get(video_id, {"status": "not_started"})
 
 
-async def run_separation(video_id: str):
+def run_separation(video_id: str):
     try:
         result = separate_vocals(video_id)
         separation_status[video_id] = {"status": "done", **result}
@@ -100,18 +140,19 @@ async def run_separation(video_id: str):
 
 # ─── Whisper Transcription ───────────────────────────────
 @app.post("/transcribe")
-async def transcribe_song(data: dict, background_tasks: BackgroundTasks):
+def transcribe_song(data: dict, background_tasks: BackgroundTasks):
     video_id = data.get("video_id")
     if not video_id:
         raise HTTPException(status_code=400, detail="video_id required")
 
-    cache_file = f"../cache/lyrics/whisper_{video_id}.json"
+    cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
     if os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
-            return json.load(f)
+            return {"status": "done", **json.load(f)}
 
-    if video_id in transcription_status:
-        return transcription_status[video_id]
+    existing = transcription_status.get(video_id)
+    if existing and existing.get("status") == "processing":
+        return existing
 
     transcription_status[video_id] = {"status": "processing"}
     background_tasks.add_task(run_transcription, video_id)
@@ -119,15 +160,15 @@ async def transcribe_song(data: dict, background_tasks: BackgroundTasks):
 
 
 @app.get("/transcribe/status/{video_id}")
-async def transcription_status_check(video_id: str):
-    cache_file = f"../cache/lyrics/whisper_{video_id}.json"
+def transcription_status_check(video_id: str):
+    cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
     if os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
             return {"status": "done", **json.load(f)}
     return transcription_status.get(video_id, {"status": "not_started"})
 
 
-async def run_transcription(video_id: str):
+def run_transcription(video_id: str):
     try:
         result = transcribe_audio(video_id)
         transcription_status[video_id] = {"status": "done", **result}
@@ -137,7 +178,7 @@ async def run_transcription(video_id: str):
 
 # ─── Pitch Shift ─────────────────────────────────────────
 @app.post("/pitch")
-async def pitch_audio(data: dict):
+def pitch_audio(data: dict):
     try:
         video_id = data.get("video_id")
         semitones = int(data.get("semitones", 0))
@@ -147,24 +188,88 @@ async def pitch_audio(data: dict):
         if semitones < -6 or semitones > 6:
             raise HTTPException(status_code=400, detail="semitones must be between -6 and 6")
         return shift_pitch(video_id, semitones, use_karaoke)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ─── Audio files ─────────────────────────────────────────
+# ─── Audio files & Cache ─────────────────────────────────
 @app.get("/audio/{filename}")
-async def serve_audio(filename: str):
-    filepath = os.path.join(CACHE_DIR, filename)
+def serve_audio(filename: str):
+    filepath = _safe_audio_path(filename)
     if not os.path.exists(filepath):
         raise HTTPException(status_code=404, detail="Audio not found")
     return FileResponse(filepath, media_type="audio/mpeg")
 
 
 @app.get("/cached")
-async def list_cached():
-    if not os.path.exists(CACHE_DIR):
+def list_cached():
+    if not os.path.exists(AUDIO_CACHE_DIR):
         return {"songs": []}
-    return {"songs": [f for f in os.listdir(CACHE_DIR) if f.endswith(".mp3")]}
+    return {"songs": [f for f in os.listdir(AUDIO_CACHE_DIR) if f.endswith(".mp3")]}
+
+
+@app.delete("/cache/clear")
+def clear_audio_cache():
+    deleted = 0
+    skipped = 0
+    if os.path.exists(AUDIO_CACHE_DIR):
+        for entry in os.listdir(AUDIO_CACHE_DIR):
+            full_path = os.path.join(AUDIO_CACHE_DIR, entry)
+            if os.path.isfile(full_path) and entry.endswith(".mp3"):
+                try:
+                    os.remove(full_path)
+                    deleted += 1
+                except OSError:
+                    skipped += 1
+        demucs_temp = os.path.join(AUDIO_CACHE_DIR, "demucs_temp")
+        if os.path.isdir(demucs_temp) and not any(
+            s.get("status") == "processing" for s in separation_status.values()
+        ):
+            shutil.rmtree(demucs_temp, ignore_errors=True)
+
+    for vid in list(separation_status.keys()):
+        if separation_status[vid].get("status") != "processing":
+            del separation_status[vid]
+
+    return {"status": "ok", "deleted": deleted, "skipped": skipped}
+
+
+# ─── Settings ────────────────────────────────────────────
+def load_settings_data() -> dict:
+    if not os.path.exists(SETTINGS_FILE):
+        return dict(DEFAULT_SETTINGS)
+    try:
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            return {**DEFAULT_SETTINGS, **saved}
+    except Exception:
+        pass
+    return dict(DEFAULT_SETTINGS)
+
+
+def save_settings_data(data: dict) -> dict:
+    merged = {**load_settings_data(), **data}
+    os.makedirs(CACHE_BASE, exist_ok=True)
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    return merged
+
+
+@app.get("/settings")
+def get_settings():
+    return load_settings_data()
+
+
+@app.post("/settings")
+def update_settings(data: dict):
+    try:
+        saved = save_settings_data(data)
+        return {"status": "ok", **saved}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ─── History ─────────────────────────────────────────────
@@ -174,29 +279,34 @@ def load_history():
     try:
         with open(HISTORY_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    except:
+    except Exception:
         return []
 
 
 def save_history(history):
-    os.makedirs("../cache", exist_ok=True)
+    os.makedirs(CACHE_BASE, exist_ok=True)
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(history, f, ensure_ascii=False, indent=2)
 
 
 @app.post("/history/add")
-async def add_to_history(data: dict):
+def add_to_history(data: dict):
+    video_id = data.get("video_id")
+    filename = data.get("filename")
+    if not video_id or not filename:
+        raise HTTPException(status_code=400, detail="video_id and filename required")
+
     history = load_history()
     entry = {
-        "video_id": data.get("video_id"),
+        "video_id": video_id,
         "title": data.get("title"),
         "parsed_title": data.get("parsed_title"),
         "parsed_artist": data.get("parsed_artist"),
         "thumbnail": data.get("thumbnail"),
         "duration_str": data.get("duration_str"),
-        "filename": data.get("filename"),
+        "filename": filename,
         "channel": data.get("channel"),
-        "played_at": datetime.now().isoformat()
+        "played_at": datetime.now().isoformat(),
     }
     history = [h for h in history if h.get("video_id") != entry["video_id"]]
     history.insert(0, entry)
@@ -206,18 +316,18 @@ async def add_to_history(data: dict):
 
 
 @app.get("/history/get")
-async def get_history():
+def get_history():
     return {"history": load_history()}
 
 
 # ─── Queue / Bar Mode ────────────────────────────────────
 @app.get("/queue")
-async def get_queue():
+def get_queue():
     return {"queue": queue_list, "current": current_song}
 
 
 @app.post("/queue/add")
-async def add_to_queue(data: dict):
+def add_to_queue(data: dict):
     entry = {
         "id": str(uuid.uuid4()),
         "video_id": data.get("video_id"),
@@ -229,21 +339,22 @@ async def add_to_queue(data: dict):
         "filename": data.get("filename"),
         "channel": data.get("channel"),
         "singer": data.get("singer", ""),
-        "added_at": datetime.now().isoformat()
+        "withKaraoke": bool(data.get("withKaraoke", False)),
+        "added_at": datetime.now().isoformat(),
     }
     queue_list.append(entry)
     return {"status": "ok", "id": entry["id"]}
 
 
 @app.delete("/queue/{item_id}")
-async def remove_from_queue(item_id: str):
+def remove_from_queue(item_id: str):
     global queue_list
     queue_list = [q for q in queue_list if q["id"] != item_id]
     return {"status": "ok"}
 
 
 @app.post("/queue/play/{item_id}")
-async def play_from_queue(item_id: str):
+def play_from_queue(item_id: str):
     global queue_list, current_song
     item = next((q for q in queue_list if q["id"] == item_id), None)
     if not item:
@@ -254,14 +365,14 @@ async def play_from_queue(item_id: str):
 
 
 @app.post("/queue/current")
-async def set_current(data: dict):
+def set_current(data: dict):
     global current_song
     current_song = {"song": data.get("song"), "singer": data.get("singer", "")}
     return {"status": "ok"}
 
 
 @app.delete("/queue/current/clear")
-async def clear_current():
+def clear_current():
     global current_song
     current_song = {"song": None, "singer": None}
     return {"status": "ok"}

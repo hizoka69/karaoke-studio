@@ -1,18 +1,15 @@
 import os
-import sys
 import whisper
 import torch
 import json
 
-_SCRIPT_DIR_T = os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else os.getcwd()
-_CACHE_BASE_T = os.environ.get("KARAOKE_CACHE", os.path.join(_SCRIPT_DIR_T, "..", "cache"))
-CACHE_DIR = os.path.normpath(_CACHE_BASE_T)
-LYRICS_CACHE = os.path.join(CACHE_DIR, "lyrics")
+from config import AUDIO_CACHE_DIR, LYRICS_CACHE_DIR as LYRICS_CACHE, ensure_ffmpeg_in_path
 
 def transcribe_audio(video_id: str) -> dict:
     """Transcribe audio using Whisper and return synced lyrics"""
-    
-    audio_file = os.path.join(CACHE_DIR, "audio", f"{video_id}.mp3")
+    ensure_ffmpeg_in_path()
+
+    audio_file = os.path.join(AUDIO_CACHE_DIR, f"{video_id}.mp3")
     cache_file = os.path.join(LYRICS_CACHE, f"whisper_{video_id}.json")
     
     # Check cache

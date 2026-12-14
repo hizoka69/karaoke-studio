@@ -6,10 +6,14 @@ export default function TVDisplay() {
 
   useEffect(() => {
     if (!window.electronAPI) return;
-    window.electronAPI.onSongData(songData => setState(songData));
-    window.electronAPI.onSyncState(syncedState => {
+    const unsubSong = window.electronAPI.onSongData(songData => setState(songData));
+    const unsubSync = window.electronAPI.onSyncState(syncedState => {
       setState(prev => prev ? { ...prev, ...syncedState } : syncedState);
     });
+    return () => {
+      unsubSong?.();
+      unsubSync?.();
+    };
   }, []);
 
   // Show next song notification when it changes
@@ -20,7 +24,8 @@ export default function TVDisplay() {
     return () => clearTimeout(timer);
   }, [state?.nextSong?.video_id]);
 
-  const { activeLine, lines, song, singerName, nextSong } = state || {};
+  const { activeLine, lines, song, singerName, nextSong, venueName } = state || {};
+  const watermarkText = venueName?.trim() || "KARAOKE STUDIO BY HIZOKA";
 
   const getVisibleLines = () => {
     if (!lines?.length) return [];
@@ -41,7 +46,7 @@ export default function TVDisplay() {
         <div className="tv-waiting">
           <div className="tv-logo">
             <span>🎤</span>
-            <h1>KARAOKE STUDIO</h1>
+            <h1>{venueName?.trim() || "KARAOKE STUDIO"}</h1>
             <p>BY HIZOKA</p>
           </div>
           <p className="tv-waiting-text">Esperando canción...</p>
@@ -95,7 +100,7 @@ export default function TVDisplay() {
 
       <div className="tv-footer">
         <span className="tv-song-title">{announcement}</span>
-        <span className="tv-watermark">KARAOKE STUDIO BY HIZOKA</span>
+        <span className="tv-watermark">{watermarkText}</span>
       </div>
     </div>
   );

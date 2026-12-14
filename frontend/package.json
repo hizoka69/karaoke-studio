@@ -51,14 +51,10 @@
           "!dist/**",
           "!*.pyc",
           "!build/**",
-          "!venv312/**"
-        ]
-      },
-      {
-        "from": "../cache",
-        "to": "cache",
-        "filter": [
-          "**/*"
+          "!venv312/**",
+          "!get-pip.py",
+          "!launcher.py",
+          "!KaraokeStudio.spec"
         ]
       }
     ],

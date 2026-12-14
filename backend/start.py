@@ -15,5 +15,8 @@ os.environ['KARAOKE_CACHE'] = os.path.normpath(CACHE_DIR)
 print(f"[Start] BASE_DIR: {BASE_DIR}")
 print(f"[Start] CACHE: {os.environ['KARAOKE_CACHE']}")
 
-# Ejecutar main.py
-exec(compile(open(os.path.join(BASE_DIR, 'main.py')).read(), os.path.join(BASE_DIR, 'main.py'), 'exec'))
+# Ejecutar main.py en UTF-8 (evita errores de encoding en Windows cp1252)
+main_path = os.path.join(BASE_DIR, 'main.py')
+with open(main_path, 'r', encoding='utf-8') as f:
+    code = f.read()
+exec(compile(code, main_path, 'exec'))

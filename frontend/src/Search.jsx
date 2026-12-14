@@ -1,44 +1,62 @@
 import { useState, useEffect } from "react";
+import { API } from "./api";
 
-const API = "http://localhost:8765";
+function parseSongMeta(song, fromHistory = false) {
+  let artist = song.parsed_artist || song.channel || "";
+  let title = song.parsed_title || song.title || "";
 
-
+  if (!fromHistory && song.title) {
+    const match = song.title.match(/^(.+?)\s[-–]\s(.+?)(?:\s[\(\[].+)?$/);
+    if (match) {
+      artist = match[1].trim();
+      title = match[2].trim();
+    }
+  }
+  return { artist, title };
+}
 
 function SongMenu({ song, onClose }) {
-  const [step, setStep] = useState(null); // null | "queue"
+  const [step, setStep] = useState(null); // null | "name" | "mode"
   const [singerName, setSingerName] = useState("");
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+  const [menuError, setMenuError] = useState(null);
 
   const handleAddToQueue = async (withKaraoke = false) => {
-    if (!singerName.trim()) return;
+    if (!singerName.trim() || adding) return;
     setAdding(true);
+    setMenuError(null);
     try {
-      // 1+2. Download + parse artist/title from YouTube title
-      let parsed_artist = song.channel || "";
-      let parsed_title = song.title || "";
-      const match = (song.title || "").match(/^(.+?)\s[-–]\s(.+?)(?:\s[\(\[].+)?$/);
-      if (match) { parsed_artist = match[1].trim(); parsed_title = match[2].trim(); }
+      const { artist: parsed_artist, title: parsed_title } = parseSongMeta(song, false);
 
-      // Add to queue with parsed data and filename
-      const downloadData = await fetch(`${API}/download`, {
+      const downloadRes = await fetch(`${API}/download`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_id: song.video_id, title: song.title }),
-      }).then(r => r.json()).catch(() => ({ filename: song.video_id + ".mp3" }));
+      });
+      if (!downloadRes.ok) {
+        throw new Error("No se pudo descargar el audio");
+      }
+      const downloadData = await downloadRes.json();
+      if (!downloadData?.filename) {
+        throw new Error("Audio no disponible");
+      }
 
-      await fetch(`${API}/queue/add`, {
+      const queueRes = await fetch(`${API}/queue/add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...song,
           parsed_artist,
           parsed_title,
-          filename: downloadData.filename || song.video_id + ".mp3",
+          filename: downloadData.filename,
           singer: singerName.trim(),
           withKaraoke,
         }),
       });
+      if (!queueRes.ok) {
+        throw new Error("No se pudo agregar a la cola");
+      }
 
       // 3. Start Demucs only if karaoke mode selected
       if (withKaraoke) {
@@ -49,23 +67,27 @@ function SongMenu({ song, onClose }) {
         }).catch(() => {});
       }
 
-      // 4. Check lyrics - only run Whisper if no lyrics found
-      fetch(`${API}/lyrics?artist=${encodeURIComponent(song.channel || "")}&title=${encodeURIComponent(song.title || "")}&video_id=${song.video_id}`)
-        .then(r => r.json())
+      // 4. Check lyrics using parsed artist & title - only run Whisper if no lyrics found
+      fetch(`${API}/lyrics?artist=${encodeURIComponent(parsed_artist)}&title=${encodeURIComponent(parsed_title)}&video_id=${encodeURIComponent(song.video_id)}`)
+        .then(r => (r.ok ? r.json() : null))
         .then(data => {
-          if (!data.found || (!data.synced && !data.lines?.length)) {
+          if (data && (!data.found || (!data.synced && !data.lines?.length))) {
             fetch(`${API}/transcribe`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ video_id: song.video_id }),
             }).catch(() => {});
           }
-        }).catch(() => {});
+        })
+        .catch(() => {});
 
       setAdded(true);
       setTimeout(() => { setAdded(false); onClose(); }, 1500);
-    } catch {}
-    setAdding(false);
+    } catch (err) {
+      setMenuError(err.message || "Error al agregar a la cola");
+    } finally {
+      setAdding(false);
+    }
   };
 
   if (added) return (
@@ -84,7 +106,7 @@ function SongMenu({ song, onClose }) {
         onChange={e => setSingerName(e.target.value)}
         autoFocus
         maxLength={30}
-        onKeyDown={e => e.key === "Enter" && setStep("mode")}
+        onKeyDown={e => e.key === "Enter" && singerName.trim() && setStep("mode")}
       />
       <button className="song-menu-confirm" onClick={() => singerName.trim() && setStep("mode")} disabled={!singerName.trim()}>
         Siguiente →
@@ -95,22 +117,23 @@ function SongMenu({ song, onClose }) {
 
   if (step === "mode") return (
     <div className="song-menu">
-      <p className="song-menu-label">¿Cómo quieres cantar?</p>
-      <button className="song-menu-mode-btn" onClick={() => handleAddToQueue(false)}>
+      <p className="song-menu-label">{adding ? "Descargando y agregando..." : "¿Cómo quieres cantar?"}</p>
+      {menuError && <p className="sep-error" style={{ padding: "4px 6px" }}>⚠️ {menuError}</p>}
+      <button className="song-menu-mode-btn" onClick={() => handleAddToQueue(false)} disabled={adding}>
         <span className="mode-icon">🎵</span>
         <div>
           <p className="mode-title">Cantar normal</p>
           <p className="mode-desc">Con la voz original de la canción</p>
         </div>
       </button>
-      <button className="song-menu-mode-btn mode-karaoke" onClick={() => handleAddToQueue(true)}>
+      <button className="song-menu-mode-btn mode-karaoke" onClick={() => handleAddToQueue(true)} disabled={adding}>
         <span className="mode-icon">🎤</span>
         <div>
           <p className="mode-title">Experiencia Karaoke Full</p>
           <p className="mode-desc">Sin voces — IA quita los vocales</p>
         </div>
       </button>
-      <button className="song-menu-back" onClick={() => setStep("name")}>← Volver</button>
+      <button className="song-menu-back" onClick={() => setStep("name")} disabled={adding}>← Volver</button>
     </div>
   );
 
@@ -134,15 +157,30 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
   const showHistory = results.length === 0 && !query.trim();
 
   useEffect(() => {
+    let active = true;
+    let retryTimer = null;
+
     const fetchHistory = (retries = 5) => {
       fetch(`${API}/history/get`)
-        .then((r) => r.json())
-        .then((data) => setHistory(data.history || []))
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((data) => {
+          if (active) setHistory(data.history || []);
+        })
         .catch(() => {
-          if (retries > 0) setTimeout(() => fetchHistory(retries - 1), 2000)
+          if (active && retries > 0) {
+            retryTimer = setTimeout(() => fetchHistory(retries - 1), 2000);
+          }
         });
-    }
+    };
+
     fetchHistory();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   const handleSearch = async (e) => {
@@ -155,13 +193,16 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
 
     try {
       const res = await fetch(`${API}/search?q=${encodeURIComponent(query)}`);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Error HTTP ${res.status}`);
+      }
       const data = await res.json();
       const songs = data.results || [];
       setResults(songs);
       onResultsChange(songs);
-
     } catch (err) {
-      setError("No se pudo conectar al servidor. ¿Está corriendo el backend?");
+      setError("No se pudo conectar al servidor o falló la búsqueda. ¿Está corriendo el backend?");
     } finally {
       setLoading(false);
     }
@@ -175,34 +216,34 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
 
   const handleSelect = async (song, fromHistory = false) => {
     setDownloading(song.video_id);
+    setError(null);
     try {
-      // Always try to download (backend returns cached if exists)
       const res = await fetch(`${API}/download`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_id: song.video_id, title: song.title || song.parsed_title || "unknown" }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "No se pudo descargar el audio.");
+      }
       const data = await res.json();
-
-      let artist = song.parsed_artist || song.channel;
-      let title = song.parsed_title || song.title;
-
-      if (!fromHistory) {
-        const match = song.title.match(/^(.+?)\s[-–]\s(.+?)(?:\s[\(\[].+)?$/);
-        if (match) { artist = match[1].trim(); title = match[2].trim(); }
+      if (!data?.filename) {
+        throw new Error("El servidor no devolvió el archivo de audio.");
       }
 
+      const { artist, title } = parseSongMeta(song, fromHistory);
       const songData = { ...song, filename: data.filename, parsed_artist: artist, parsed_title: title };
 
-      await fetch(`${API}/history/add`, {
+      fetch(`${API}/history/add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(songData),
-      });
+      }).catch(() => {});
 
       onSongSelect(songData);
     } catch (err) {
-      setError("Error al descargar la canción.");
+      setError(`Error al descargar la canción: ${err.message || "intenta nuevamente."}`);
     } finally {
       setDownloading(null);
     }
@@ -240,22 +281,22 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
           <div className="guide-step">
             <span className="guide-num">1</span>
             <div className="guide-text">
-              <strong>Busca una cancion</strong>
-              <p>Escribe el nombre del artista o cancion en el buscador y presiona Enter</p>
+              <strong>Busca una canción</strong>
+              <p>Escribe el nombre del artista o canción en el buscador y presiona Enter</p>
             </div>
           </div>
           <div className="guide-step">
             <span className="guide-num">2</span>
             <div className="guide-text">
               <strong>Selecciona y descarga</strong>
-              <p>Haz clic en el resultado que quieras — se descarga automaticamente en segundos</p>
+              <p>Haz clic en el resultado que quieras — se descarga automáticamente en segundos</p>
             </div>
           </div>
           <div className="guide-step">
             <span className="guide-num">3</span>
             <div className="guide-text">
               <strong>Canta con la letra</strong>
-              <p>La letra aparece sincronizada. Activa el modo Karaoke para verla en pantalla completa con el video de fondo</p>
+              <p>La letra aparece sincronizada. Activa el modo Karaoke para verla en pantalla completa</p>
             </div>
           </div>
           <div className="guide-step">
@@ -266,7 +307,7 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
             </div>
           </div>
           <div className="guide-tip">
-            💡 Tip: Las canciones que abras quedaran en tu historial para abrirlas rapido la proxima vez
+            💡 Tip: Las canciones que abras quedarán en tu historial para abrirlas rápido la próxima vez
           </div>
         </div>
       )}
@@ -375,11 +416,11 @@ export default function Search({ onSongSelect, savedQuery, savedResults, onQuery
             <div className="tip-card">
               <span className="tip-icon">⛶</span>
               <p className="tip-head">Modo Karaoke</p>
-              <p className="tip-body">Presiona el botón Karaoke para ver la letra sobre el video en pantalla completa</p>
+              <p className="tip-body">Presiona el botón Karaoke para ver la letra en pantalla completa</p>
             </div>
             <div className="tip-card">
               <span className="tip-icon">🤖</span>
-              <p className="tip-head">Sin letra? La IA la genera</p>
+              <p className="tip-head">¿Sin letra? La IA la genera</p>
               <p className="tip-body">Si no hay letra disponible, Whisper la transcribe escuchando el audio</p>
             </div>
           </div>
