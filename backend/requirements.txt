@@ -5,7 +5,7 @@ python-multipart>=0.0.9
 requests>=2.32.0
 
 # YouTube audio search & download (mantener actualizado)
-yt-dlp>=2026.0.0
+yt-dlp[default]>=2026.0.0
 
 # AI Vocal Separation & Transcription
 # Nota: para GPU NVIDIA instalar PyTorch con índice CUDA, p. ej.:

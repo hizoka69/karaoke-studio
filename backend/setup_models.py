@@ -25,9 +25,9 @@ def main():
 
     emit(f"Descargando modelo faster-whisper ({whisper_model})...", 60)
     try:
-        from faster_whisper import WhisperModel
+        from faster_whisper import download_model
 
-        WhisperModel(whisper_model, device="cpu", compute_type="int8")
+        download_model(whisper_model)
         emit(f"Modelo faster-whisper ({whisper_model}) listo", 100)
     except ImportError:
         import whisper

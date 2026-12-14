@@ -8,13 +8,15 @@ const UV_WIN_URL =
   'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
 const FFMPEG_WIN_URL =
   'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
+const DENO_WIN_URL =
+  'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip'
 
 const CORE_PACKAGES = [
   'fastapi>=0.115.0',
   'uvicorn>=0.30.0',
   'python-multipart>=0.0.9',
   'requests>=2.32.0',
-  'yt-dlp>=2026.0.0',
+  'yt-dlp[default]>=2026.0.0',
   'demucs>=4.0.1',
   'faster-whisper>=1.1.0',
   'soundfile>=0.12.1',
@@ -35,24 +37,37 @@ function getRuntimeLayout(userDataDir, backendDir, isPackaged) {
     cacheDir,
     uvExe: path.join(binDir, 'uv.exe'),
     ffmpegExe: path.join(binDir, 'ffmpeg.exe'),
+    ffprobeExe: path.join(binDir, 'ffprobe.exe'),
+    denoExe: path.join(binDir, 'deno.exe'),
     managedPythonExe: path.join(venvDir, 'Scripts', 'python.exe'),
     stateFile: path.join(runtimeDir, 'runtime-state.json'),
   }
 }
 
 function findAvailableFfmpeg(layout, backendDir) {
-  const candidates = [
-    layout.ffmpegExe,
-    path.join(backendDir, 'ffmpeg.exe'),
-  ]
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p
+  if (fs.existsSync(layout.ffmpegExe) && fs.existsSync(layout.ffprobeExe)) {
+    return layout.ffmpegExe
+  }
+  const localFf = path.join(backendDir, 'ffmpeg.exe')
+  if (fs.existsSync(localFf)) {
+    return localFf
   }
   try {
     execFileSync('ffmpeg', ['-version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
+    execFileSync('ffprobe', ['-version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
     return 'ffmpeg'
   } catch {
     return null
+  }
+}
+
+function hasDenoRuntime(layout) {
+  if (fs.existsSync(layout.denoExe)) return true
+  try {
+    execFileSync('deno', ['--version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -264,7 +279,7 @@ async function extractZip(zipPath, destDir, onLine) {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      `Expand-Archive -LiteralPath '${escapedZip}' -DestinationPath '${escapedDest}' -Force`,
+      `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '${escapedZip}' -DestinationPath '${escapedDest}' -Force`,
     ],
     {},
     onLine
@@ -385,7 +400,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         pushState()
         await runCommandStreaming(
           layout.uvExe,
-          ['venv', layout.venvDir, '--python', '3.12', '--seed'],
+          ['venv', layout.venvDir, '--python', '3.12', '--python-preference', 'only-managed', '--seed'],
           { env: { ...process.env, UV_PYTHON_INSTALL_DIR: path.join(layout.runtimeDir, 'python-bin') } },
           (l) => log(l)
         )
@@ -459,6 +474,8 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
           constraintsPath,
           '--extra-index-url',
           torchIndex,
+          '--index-strategy',
+          'unsafe-best-match',
           ...CORE_PACKAGES,
         ],
         {},
@@ -486,18 +503,53 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         pushState()
       })
 
-      detail = 'Extrayendo ffmpeg.exe...'
+      detail = 'Extrayendo ffmpeg.exe y ffprobe.exe...'
       pushState()
       await extractZip(ffZip, ffTmp, (l) => log(l))
       const foundFf = findFileRecursive(ffTmp, 'ffmpeg.exe')
-      if (!foundFf) throw new Error('No se encontró ffmpeg.exe en el paquete descargado')
+      const foundProbe = findFileRecursive(ffTmp, 'ffprobe.exe')
+      if (!foundFf || !foundProbe) {
+        throw new Error('No se encontraron ffmpeg.exe y ffprobe.exe en el paquete descargado')
+      }
       fs.copyFileSync(foundFf, layout.ffmpegExe)
+      fs.copyFileSync(foundProbe, layout.ffprobeExe)
       fs.rmSync(ffTmp, { recursive: true, force: true })
       fs.rmSync(ffZip, { force: true })
       ffmpegPath = layout.ffmpegExe
-      log(`FFmpeg instalado en ${ffmpegPath}`)
+      log(`FFmpeg y FFprobe instalados en ${layout.binDir}`)
     } else {
       log(`FFmpeg detectado: ${ffmpegPath}`)
+    }
+
+    // Ensure Deno JS runtime is available for yt-dlp YouTube challenge solving on virgin PCs
+    if (!hasDenoRuntime(layout)) {
+      try {
+        detail = 'Descargando motor JS para YouTube (Deno)...'
+        overallPercent = 62
+        pushState()
+        log(`Descargando Deno desde ${DENO_WIN_URL}`)
+
+        const denoZip = path.join(layout.runtimeDir, 'deno.zip')
+        const denoTmp = path.join(layout.runtimeDir, 'deno_extract')
+        await downloadFile(DENO_WIN_URL, denoZip, ({ percent }) => {
+          overallPercent = 62 + Math.round(percent * 0.03)
+          detail = `Descargando motor JS para YouTube (Deno)... ${percent}%`
+          pushState()
+        })
+
+        await extractZip(denoZip, denoTmp, (l) => log(l))
+        const foundDeno = findFileRecursive(denoTmp, 'deno.exe')
+        if (foundDeno) {
+          fs.copyFileSync(foundDeno, layout.denoExe)
+          log(`Deno instalado en ${layout.denoExe}`)
+        }
+        fs.rmSync(denoTmp, { recursive: true, force: true })
+        fs.rmSync(denoZip, { force: true })
+      } catch (denoErr) {
+        log(`Aviso: no se pudo instalar Deno (${denoErr.message}). YouTube usará modo alternativo.`, 'error')
+      }
+    } else {
+      log('Motor JS (Deno) detectado')
     }
 
     overallPercent = 65
@@ -513,6 +565,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
   const pyEnv = {
     ...process.env,
     PYTHONUTF8: '1',
+    HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
     KARAOKE_CACHE: layout.cacheDir,
     ...(ffmpegPath !== 'ffmpeg' ? { KARAOKE_FFMPEG: ffmpegPath } : {}),
   }
@@ -600,14 +653,14 @@ async function updateYtDlp(layout, backendDir, isPackaged) {
   if (fs.existsSync(layout.uvExe) && resolved.mode === 'managed') {
     await runCommandStreaming(
       layout.uvExe,
-      ['pip', 'install', '--python', resolved.pythonExe, '-U', 'yt-dlp'],
+      ['pip', 'install', '--python', resolved.pythonExe, '-U', 'yt-dlp[default]'],
       {},
       onLine
     )
   } else {
     await runCommandStreaming(
       resolved.pythonExe,
-      ['-m', 'pip', 'install', '-U', 'yt-dlp'],
+      ['-m', 'pip', 'install', '-U', 'yt-dlp[default]'],
       {},
       onLine
     )

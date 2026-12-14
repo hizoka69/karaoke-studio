@@ -61,7 +61,7 @@ function getPreloadPath() {
 
 function killOldBackend() {
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":8765" ^| findstr "LISTENING"\') do taskkill /F /PID %a', {
+    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":8765" ^| findstr /I "LISTENING ESCUCHANDO"\') do taskkill /F /PID %a', {
       shell: 'cmd.exe',
       windowsHide: true,
       stdio: 'ignore',
@@ -157,9 +157,19 @@ function startBackend(runtime) {
   console.log('[Backend] Python:', resolved.pythonExe)
   console.log('[Backend] Cache:', layout.cacheDir)
 
+  const runtimeBinDirs = [layout.binDir]
+  if (resolved.ffmpegPath && resolved.ffmpegPath !== 'ffmpeg') {
+    const ffDir = path.dirname(resolved.ffmpegPath)
+    if (!runtimeBinDirs.includes(ffDir)) runtimeBinDirs.unshift(ffDir)
+  }
+  const existingPath = process.env.PATH || ''
+  const mergedPath = [...runtimeBinDirs.filter((d) => fs.existsSync(d)), existingPath].join(path.delimiter)
+
   const childEnv = {
     ...process.env,
+    PATH: mergedPath,
     PYTHONUTF8: '1',
+    HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
     KARAOKE_CACHE: layout.cacheDir,
     ...(resolved.ffmpegPath && resolved.ffmpegPath !== 'ffmpeg'
       ? { KARAOKE_FFMPEG: resolved.ffmpegPath }
@@ -329,7 +339,7 @@ ipcMain.handle('setup-start', async (event, options = {}) => {
       pythonExe: savedState.pythonExe,
       ffmpegPath: savedState.ffmpegPath,
     })
-    await waitForBackend(30000)
+    await waitForBackend(45000)
     sendToMain('setup-complete', savedState)
     return { ok: true, state: savedState }
   } catch (err) {
@@ -480,7 +490,7 @@ if (gotSingleInstanceLock) {
 
     if (runtime.ready) {
       startBackend(runtime)
-      await waitForBackend(30000)
+      await waitForBackend(45000)
       createWindow(false)
     } else {
       console.log('[Setup] Runtime not configured yet — opening Setup Wizard')

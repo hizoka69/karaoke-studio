@@ -1,7 +1,7 @@
 import yt_dlp
 import os
 
-from config import AUDIO_CACHE_DIR as CACHE_DIR, get_ffmpeg_path
+from config import AUDIO_CACHE_DIR as CACHE_DIR, ensure_ffmpeg_in_path, get_ffmpeg_path
 
 def search_songs(query: str, max_results: int = 15):
     """Search YouTube for songs and return results"""
@@ -43,6 +43,7 @@ def search_songs(query: str, max_results: int = 15):
 
 def download_audio(video_id: str, title: str = "audio") -> dict:
     """Download audio from YouTube and save to cache"""
+    ensure_ffmpeg_in_path()
     os.makedirs(CACHE_DIR, exist_ok=True)
     print(f"[Downloader] CACHE_DIR: {os.path.abspath(CACHE_DIR)}")
     print(f"[Downloader] ffmpeg: {get_ffmpeg_path()}")

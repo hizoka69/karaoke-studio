@@ -8,27 +8,49 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-from config import CREATE_NO_WINDOW, get_ffmpeg_path
+from config import CREATE_NO_WINDOW, get_ffmpeg_path, get_subprocess_env
 
 
 def check_ffmpeg():
     ffmpeg = get_ffmpeg_path()
+    env = get_subprocess_env()
     try:
         res = subprocess.run(
             [ffmpeg, "-filters"],
             capture_output=True,
             text=True,
             timeout=10,
+            env=env,
             creationflags=CREATE_NO_WINDOW,
         )
         out = (res.stdout or "") + (res.stderr or "")
+        ffprobe_ok = False
+        try:
+            probe_res = subprocess.run(
+                ["ffprobe", "-version"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                env=env,
+                creationflags=CREATE_NO_WINDOW,
+            )
+            ffprobe_ok = probe_res.returncode == 0
+        except Exception:
+            ffprobe_ok = False
         return {
             "available": res.returncode == 0,
+            "ffprobe_available": ffprobe_ok,
             "path": ffmpeg,
             "rubberband": "rubberband" in out.lower(),
         }
     except Exception as e:
-        return {"available": False, "path": ffmpeg, "rubberband": False, "error": str(e)}
+        return {
+            "available": False,
+            "ffprobe_available": False,
+            "path": ffmpeg,
+            "rubberband": False,
+            "error": str(e),
+        }
 
 
 def main():
@@ -104,6 +126,9 @@ def main():
     if not ff.get("available"):
         report["ok"] = False
         report["errors"].append(f"ffmpeg not available ({ff.get('error', 'missing')})")
+    elif not ff.get("ffprobe_available"):
+        report["ok"] = False
+        report["errors"].append("ffprobe not available alongside ffmpeg")
 
     print(f"@@VERIFY {json.dumps(report, ensure_ascii=False)}", flush=True)
     if not report["ok"]:
