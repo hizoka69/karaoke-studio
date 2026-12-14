@@ -1,15 +1,18 @@
 import { useState, useEffect, useRef } from "react";
+import { API } from "./api";
 import Search from "./Search";
 import Player from "./Player";
 import TVDisplay from "./TVDisplay";
 import Queue from "./Queue";
-import Settings, { loadSettings, saveSettings, loadSettingsFromBackend } from "./Settings";
+import Settings, { loadSettings, loadSettingsFromBackend } from "./Settings";
 import "./styles.css";
-
-const API = "http://localhost:8765";
 
 export default function App() {
   const audioRef = useRef(null);
+  const currentVideoIdRef = useRef(null);
+  const karaokePollRef = useRef(null);
+  const canplayHandlerRef = useRef(null);
+
   const [currentSong, setCurrentSong] = useState(null);
   const [view, setView] = useState("search");
   const [lastQuery, setLastQuery] = useState("");
@@ -20,6 +23,7 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [lyrics, setLyrics] = useState(null);
+  const [lyricsLoading, setLyricsLoading] = useState(false);
   const [activeLine, setActiveLine] = useState(-1);
   const [singerName, setSingerName] = useState("");
   const [queue, setQueue] = useState([]);
@@ -28,12 +32,42 @@ export default function App() {
   const [countdown, setCountdown] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState(loadSettings());
-  const [karaokeReady, setKaraokeReady] = useState(null); // { seconds, nextSong }
+  const [karaokeReady, setKaraokeReady] = useState(null); // { videoId, file }
+
+  const clearKaraokePoll = () => {
+    if (karaokePollRef.current) {
+      clearInterval(karaokePollRef.current);
+      karaokePollRef.current = null;
+    }
+  };
+
+  const clearCanPlayHandler = () => {
+    if (audioRef.current && canplayHandlerRef.current) {
+      audioRef.current.removeEventListener("canplay", canplayHandlerRef.current);
+      canplayHandlerRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    if (window.electronAPI?.isTV?.()) setIsTV(true);
-    else if (new URLSearchParams(window.location.search).get("tv") === "1") setIsTV(true);
-    loadSettingsFromBackend().then(s => setSettings(s)); // Load and apply settings
+    const tvMode =
+      window.electronAPI?.isTV?.() ||
+      new URLSearchParams(window.location.search).get("tv") === "1";
+    if (tvMode) {
+      setIsTV(true);
+      return;
+    }
+
+    loadSettingsFromBackend().then(s => {
+      setSettings(s);
+      if (s.windowMode && window.electronAPI?.setWindowMode) {
+        window.electronAPI.setWindowMode(s.windowMode);
+      }
+    });
+  }, []);
+
+  useEffect(() => () => {
+    clearKaraokePoll();
+    clearCanPlayHandler();
   }, []);
 
   useEffect(() => {
@@ -45,6 +79,7 @@ export default function App() {
   const fetchQueue = async () => {
     try {
       const res = await fetch(`${API}/queue`);
+      if (!res.ok) return;
       const data = await res.json();
       setQueue(data.queue || []);
     } catch {}
@@ -53,7 +88,6 @@ export default function App() {
   const handleEnded = () => {
     setPlaying(false);
     if (queue.length > 0) {
-      // Start 10-second countdown
       setCountdown({ seconds: settings.countdownSeconds || 10, nextSong: queue[0] });
     }
   };
@@ -77,7 +111,8 @@ export default function App() {
     let newActive = -1;
     for (let i = lyrics.lines.length - 1; i >= 0; i--) {
       if (lyrics.lines[i].time !== null && timeMs >= lyrics.lines[i].time) {
-        newActive = i; break;
+        newActive = i;
+        break;
       }
     }
     setActiveLine(newActive);
@@ -92,11 +127,17 @@ export default function App() {
       playing,
       singerName,
       nextSong: queue[0] || null,
+      venueName: settings.venueName || "",
     });
-  }, [activeLine, playing, singerName, queue]);
+  }, [activeLine, playing, singerName, queue, lyrics, currentSong, settings.venueName]);
 
   // Select song from search - load but DO NOT autoplay
   const handleSongSelect = (song) => {
+    clearKaraokePoll();
+    clearCanPlayHandler();
+    setKaraokeReady(null);
+
+    currentVideoIdRef.current = song.video_id;
     setCurrentSong(song);
     setSingerName("");
     setActiveLine(-1);
@@ -108,7 +149,7 @@ export default function App() {
       audioRef.current.currentTime = 0;
       setCurrentTime(0);
       setPlaying(false);
-      audioRef.current.src = `${API}/audio/${song.filename}`;
+      audioRef.current.src = `${API}/audio/${encodeURIComponent(song.filename)}`;
       audioRef.current.load();
       audioRef.current.volume = volume;
     }
@@ -125,32 +166,50 @@ export default function App() {
   // Play from queue - autoplay
   const handlePlayFromQueue = async (item) => {
     try {
+      clearKaraokePoll();
+      clearCanPlayHandler();
+      setKaraokeReady(null);
+
       await fetch(`${API}/queue/play/${item.id}`, { method: "POST" });
-      await fetch(`${API}/download`, {
+      const dlRes = await fetch(`${API}/download`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_id: item.video_id, title: item.title }),
       });
+      if (!dlRes.ok) throw new Error("Download failed");
+      const dlData = await dlRes.json();
+      const audioFile = dlData.filename || item.filename || `${item.video_id}.mp3`;
+      const preparedSong = { ...item, filename: audioFile };
 
-      setCurrentSong(item);
-      setSingerName(item.singer || "");
+      currentVideoIdRef.current = preparedSong.video_id;
+      setCurrentSong(preparedSong);
+      setSingerName(preparedSong.singer || "");
       setActiveLine(-1);
       setLyrics(null);
       setView("player");
-      // If karaoke mode requested, wait for demucs and auto-switch
-      if (item.withKaraoke) {
-        // Poll for karaoke file
-        const pollKaraoke = setInterval(async () => {
+
+      // If karaoke mode requested, poll Demucs and auto-switch when ready
+      if (preparedSong.withKaraoke) {
+        const targetVideoId = preparedSong.video_id;
+        const checkKaraoke = async () => {
           try {
-            const res = await fetch(`${API}/separate/status/${item.video_id}`);
+            const res = await fetch(`${API}/separate/status/${targetVideoId}`);
+            if (!res.ok) return;
             const data = await res.json();
+            if (currentVideoIdRef.current !== targetVideoId) {
+              clearKaraokePoll();
+              return;
+            }
             if (data.status === "done" && data.karaoke) {
-              clearInterval(pollKaraoke);
-              // Signal Player to switch to karaoke mode
-              setKaraokeReady({ videoId: item.video_id, file: data.karaoke });
+              clearKaraokePoll();
+              setKaraokeReady({ videoId: targetVideoId, file: data.karaoke });
+            } else if (data.status === "error" || data.status === "not_started") {
+              clearKaraokePoll();
             }
           } catch {}
-        }, 3000);
+        };
+        checkKaraoke();
+        karaokePollRef.current = setInterval(checkKaraoke, 3000);
       }
 
       if (audioRef.current) {
@@ -158,39 +217,63 @@ export default function App() {
         audioRef.current.currentTime = 0;
         setCurrentTime(0);
         setPlaying(false);
-        // Use original file always - karaoke is handled by Player's mode toggle
-        const audioFile = item.filename || (item.video_id + ".mp3");
-        audioRef.current.src = `${API}/audio/${audioFile}`;
+        audioRef.current.src = `${API}/audio/${encodeURIComponent(audioFile)}`;
         audioRef.current.load();
         audioRef.current.volume = volume;
-        audioRef.current.addEventListener("canplay", function onCanPlay() {
-          audioRef.current.removeEventListener("canplay", onCanPlay);
-          audioRef.current.play().catch(() => {});
-        });
+        const onCanPlay = () => {
+          clearCanPlayHandler();
+          audioRef.current?.play().catch(() => {});
+        };
+        canplayHandlerRef.current = onCanPlay;
+        audioRef.current.addEventListener("canplay", onCanPlay);
       }
 
-      fetchLyrics(item);
+      fetchLyrics(preparedSong);
       fetchQueue();
     } catch {}
   };
 
   const fetchLyrics = async (song) => {
+    const targetVideoId = song.video_id;
+    setLyricsLoading(true);
     try {
-      const cached = await fetch(`${API}/transcribe/status/${song.video_id}`).then(r => r.json());
-      if (cached.status === "done" && cached.lines?.length > 0) {
-        setLyrics(cached); return;
+      try {
+        const res = await fetch(`${API}/transcribe/status/${targetVideoId}`);
+        if (res.ok) {
+          const cached = await res.json();
+          if (cached.status === "done" && cached.lines?.length > 0) {
+            if (currentVideoIdRef.current === targetVideoId) setLyrics(cached);
+            return;
+          }
+        }
+      } catch {}
+
+      try {
+        const res = await fetch(
+          `${API}/lyrics?artist=${encodeURIComponent(song.parsed_artist || "")}&title=${encodeURIComponent(song.parsed_title || song.title || "")}&video_id=${encodeURIComponent(targetVideoId)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (currentVideoIdRef.current === targetVideoId) setLyrics(data);
+        } else if (currentVideoIdRef.current === targetVideoId) {
+          setLyrics({ found: false, synced: false, lines: [] });
+        }
+      } catch {
+        if (currentVideoIdRef.current === targetVideoId) {
+          setLyrics({ found: false, synced: false, lines: [] });
+        }
       }
-    } catch {}
-    try {
-      const data = await fetch(`${API}/lyrics?artist=${encodeURIComponent(song.parsed_artist || "")}&title=${encodeURIComponent(song.parsed_title || song.title || "")}&video_id=${song.video_id}`).then(r => r.json());
-      setLyrics(data);
-    } catch {}
+    } finally {
+      if (currentVideoIdRef.current === targetVideoId) {
+        setLyricsLoading(false);
+      }
+    }
   };
 
   const togglePlay = () => {
     if (!audioRef.current) return;
     if (playing) audioRef.current.pause();
-    else audioRef.current.play();
+    else audioRef.current.play().catch(() => {});
   };
 
   const handleVolume = (val) => {
@@ -199,7 +282,10 @@ export default function App() {
   };
 
   const handleSeek = (val) => {
-    if (audioRef.current) { audioRef.current.currentTime = val; setCurrentTime(val); }
+    if (audioRef.current) {
+      audioRef.current.currentTime = val;
+      setCurrentTime(val);
+    }
   };
 
   const formatTime = (s) => {
@@ -256,9 +342,11 @@ export default function App() {
             duration={duration}
             volume={volume}
             lyrics={lyrics}
+            lyricsLoading={lyricsLoading}
             activeLine={activeLine}
             singerName={singerName}
-            onSingerNameChange={setSingerName}
+            nextSong={queue[0] || null}
+            venueName={settings.venueName || ""}
             onTogglePlay={togglePlay}
             onSeek={handleSeek}
             onVolume={handleVolume}
@@ -294,6 +382,7 @@ export default function App() {
                 playing,
                 singerName,
                 nextSong: queue[0] || null,
+                venueName: settings.venueName || "",
               });
             }}>📺</button>
           </div>
@@ -352,8 +441,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-
     </div>
   );
 }

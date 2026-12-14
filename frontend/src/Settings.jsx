@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
-
-const API = "http://localhost:8765";
+import { API } from "./api";
 
 const DEFAULTS = {
   accentColor: "cyan",
@@ -25,12 +24,18 @@ const FONT_SIZES = {
   xlarge: { label: "Muy grande", size: "22px" },
 };
 
+const WINDOW_MODES = {
+  windowed:   { label: "Ventana" },
+  maximized:  { label: "Maximizada" },
+  fullscreen: { label: "Pantalla completa" },
+  kiosk:      { label: "Kiosco" },
+};
+
 function applySettings(settings) {
   const color = COLORS[settings.accentColor] || COLORS.cyan;
   document.documentElement.style.setProperty("--accent", color.accent);
   document.documentElement.style.setProperty("--accent2", color.accent2);
   document.documentElement.style.setProperty("--glow", color.accent + "40");
-  // Font size via CSS variable
   const size = FONT_SIZES[settings.fontSize]?.size || "16px";
   document.documentElement.style.setProperty("--font-size-base", size);
   document.documentElement.style.fontSize = size;
@@ -38,18 +43,18 @@ function applySettings(settings) {
 
 export function loadSettings() {
   try {
-    const saved = sessionStorage.getItem("karaoke_settings");
+    const saved = localStorage.getItem("karaoke_settings");
     if (saved) return { ...DEFAULTS, ...JSON.parse(saved) };
-    // Try to load from backend
     return DEFAULTS;
-  } catch { return DEFAULTS; }
+  } catch {
+    return DEFAULTS;
+  }
 }
 
 export function saveSettings(settings) {
   try {
-    sessionStorage.setItem("karaoke_settings", JSON.stringify(settings));
+    localStorage.setItem("karaoke_settings", JSON.stringify(settings));
   } catch {}
-  // Save to backend
   fetch(`${API}/settings`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -61,13 +66,18 @@ export function saveSettings(settings) {
 export async function loadSettingsFromBackend() {
   try {
     const res = await fetch(`${API}/settings`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const settings = { ...DEFAULTS, ...data };
-    sessionStorage.setItem("karaoke_settings", JSON.stringify(settings));
+    try {
+      localStorage.setItem("karaoke_settings", JSON.stringify(settings));
+    } catch {}
     applySettings(settings);
     return settings;
   } catch {
-    return loadSettings();
+    const fallback = loadSettings();
+    applySettings(fallback);
+    return fallback;
   }
 }
 
@@ -75,7 +85,9 @@ export default function Settings({ onClose, onSettingsChange }) {
   const [settings, setSettings] = useState(loadSettings());
   const [cacheInfo, setCacheInfo] = useState(null);
   const [clearing, setClearing] = useState(false);
-  const [cleared, setCleared] = useState(false);
+  const [clearStatus, setClearStatus] = useState(null); // null | "ok" | "error"
+
+  const isElectron = Boolean(window.electronAPI?.setWindowMode);
 
   useEffect(() => {
     applySettings(settings);
@@ -85,6 +97,7 @@ export default function Settings({ onClose, onSettingsChange }) {
   const fetchCacheInfo = async () => {
     try {
       const res = await fetch(`${API}/cached`);
+      if (!res.ok) return;
       const data = await res.json();
       const count = data.songs?.length || 0;
       setCacheInfo({ count });
@@ -97,7 +110,6 @@ export default function Settings({ onClose, onSettingsChange }) {
     saveSettings(newSettings);
     onSettingsChange?.(newSettings);
 
-    // Apply window mode via Electron
     if (key === "windowMode" && window.electronAPI?.setWindowMode) {
       window.electronAPI.setWindowMode(value);
     }
@@ -105,13 +117,19 @@ export default function Settings({ onClose, onSettingsChange }) {
 
   const handleClearCache = async () => {
     setClearing(true);
+    setClearStatus(null);
     try {
-      await fetch(`${API}/cache/clear`, { method: "DELETE" });
-      setCleared(true);
-      fetchCacheInfo();
-      setTimeout(() => setCleared(false), 2000);
-    } catch {}
-    setClearing(false);
+      const res = await fetch(`${API}/cache/clear`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setClearStatus("ok");
+      await fetchCacheInfo();
+      setTimeout(() => setClearStatus(null), 2500);
+    } catch {
+      setClearStatus("error");
+      setTimeout(() => setClearStatus(null), 3000);
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -198,6 +216,23 @@ export default function Settings({ onClose, onSettingsChange }) {
           <div className="settings-section">
             <h3 className="settings-section-title">💾 Sistema</h3>
 
+            {isElectron && (
+              <div className="settings-item">
+                <label className="settings-label">Modo de ventana</label>
+                <div className="option-row">
+                  {Object.entries(WINDOW_MODES).map(([key, val]) => (
+                    <button
+                      key={key}
+                      className={`option-btn ${settings.windowMode === key ? "active" : ""}`}
+                      onClick={() => update("windowMode", key)}
+                    >
+                      {val.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="settings-item">
               <label className="settings-label">Caché de audio</label>
               <div className="cache-row">
@@ -205,11 +240,17 @@ export default function Settings({ onClose, onSettingsChange }) {
                   {cacheInfo ? `${cacheInfo.count} archivos en caché` : "Cargando..."}
                 </span>
                 <button
-                  className={`cache-clear-btn ${cleared ? "cleared" : ""}`}
+                  className={`cache-clear-btn ${clearStatus === "ok" ? "cleared" : ""}`}
                   onClick={handleClearCache}
                   disabled={clearing}
                 >
-                  {cleared ? "✅ Limpiado" : clearing ? "Limpiando..." : "🗑️ Limpiar caché"}
+                  {clearStatus === "ok"
+                    ? "✅ Limpiado"
+                    : clearStatus === "error"
+                    ? "⚠️ Error al limpiar"
+                    : clearing
+                    ? "Limpiando..."
+                    : "🗑️ Limpiar caché"}
                 </button>
               </div>
               <p className="settings-hint">Elimina los archivos de audio descargados. Las canciones se volverán a descargar cuando las abras.</p>

@@ -3,8 +3,10 @@ import json
 import os
 import re
 
-CACHE_DIR = "../cache/lyrics"
+from config import LYRICS_CACHE_DIR as CACHE_DIR
+
 LRCLIB_BASE = "https://lrclib.net/api"
+LRC_PARSER_VERSION = 2
 
 
 def get_lyrics(artist: str, title: str, video_id: str = None) -> dict:
@@ -14,12 +16,16 @@ def get_lyrics(artist: str, title: str, video_id: str = None) -> dict:
     safe_key = re.sub(r'[^\w]', '_', f"{artist}_{title}").lower()
     cache_file = os.path.join(CACHE_DIR, f"{safe_key}.json")
 
+    cached = None
     if os.path.exists(cache_file):
-        with open(cache_file, "r", encoding="utf-8") as f:
-            cached = json.load(f)
-        # Si está cacheado con sync, devolver directo
-        if cached.get("synced"):
-            return cached
+        try:
+            with open(cache_file, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            # Devolver directo solo si está cacheado con el parser corregido de centésimas
+            if cached.get("synced") and cached.get("lrc_version") == LRC_PARSER_VERSION:
+                return cached
+        except Exception:
+            cached = None
 
     result = _fetch_from_lrclib(artist, title)
 
@@ -28,6 +34,10 @@ def get_lyrics(artist: str, title: str, video_id: str = None) -> dict:
         with open(cache_file, "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=2)
         return result
+
+    # Si no hubo conexión pero existía caché previo sincronizado, corregir fallback
+    if not result and cached and cached.get("synced"):
+        return cached
 
     if result and result.get("found") and not result.get("synced") and video_id:
         # Tiene letra plana - intentar con Whisper para obtener sync
@@ -97,6 +107,7 @@ def _parse_lrclib_response(data: dict) -> dict:
         "album": data.get("albumName", ""),
         "duration": data.get("duration", 0),
         "synced": synced,
+        "lrc_version": LRC_PARSER_VERSION,
         "lines": lines,
         "plain_text": plain_lyrics,
     }
@@ -104,18 +115,30 @@ def _parse_lrclib_response(data: dict) -> dict:
 
 def _parse_lrc(lrc_text: str) -> list:
     lines = []
-    pattern = re.compile(r'\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)')
-    for line in lrc_text.split("\n"):
-        match = pattern.match(line.strip())
-        if match:
+    timestamp_re = re.compile(r'\[(\d+):(\d{2})(?:\.(\d{1,3}))?\]')
+    for raw_line in lrc_text.split("\n"):
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        matches = list(timestamp_re.finditer(stripped))
+        if not matches:
+            continue
+        text = timestamp_re.sub("", stripped).strip()
+        for match in matches:
             mins = int(match.group(1))
             secs = int(match.group(2))
-            ms = int(match.group(3))
-            text = match.group(4).strip()
+            frac = match.group(3) or "0"
+            if len(frac) == 1:
+                ms = int(frac) * 100
+            elif len(frac) == 2:
+                ms = int(frac) * 10
+            else:
+                ms = int(frac[:3])
             time_ms = (mins * 60 + secs) * 1000 + ms
             lines.append({
                 "time": time_ms,
                 "time_str": f"{mins}:{secs:02d}",
                 "text": text
             })
+    lines.sort(key=lambda item: item["time"])
     return lines

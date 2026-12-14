@@ -1,10 +1,7 @@
-import { useState } from "react";
-
-const API = "http://localhost:8765";
+import { API } from "./api";
 
 export default function Queue({ onPlaySong, queue = [], onQueueChange }) {
-
-  const handlePlay = async (item) => {
+  const handlePlay = (item) => {
     try {
       onPlaySong(item);
     } catch {}
@@ -34,7 +31,7 @@ export default function Queue({ onPlaySong, queue = [], onQueueChange }) {
               <p className="queue-panel-title">{item.parsed_title || item.title}</p>
               <p className="queue-panel-singer">
                 👤 {item.singer || "Sin nombre"}
-                {item.karaoke_experience && <span className="queue-karaoke-badge"> 🎤 Full karaoke</span>}
+                {item.withKaraoke && <span className="queue-karaoke-badge"> 🎤 Full karaoke</span>}
               </p>
             </div>
             <div className="queue-panel-actions">

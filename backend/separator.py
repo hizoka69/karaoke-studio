@@ -4,16 +4,7 @@ import torch
 import subprocess
 import shutil
 
-def get_ffmpeg_path():
-    local = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ffmpeg.exe')
-    if os.path.exists(local):
-        return local
-    return 'ffmpeg' 
-
-import os as _os
-_SCRIPT_DIR = _os.path.dirname(_os.path.abspath(__file__)) if '__file__' in dir() else _os.getcwd()
-_CACHE_BASE = _os.environ.get('KARAOKE_CACHE', _os.path.join(_SCRIPT_DIR, '..', 'cache'))
-CACHE_DIR = _os.path.normpath(_os.path.join(_CACHE_BASE, 'audio'))
+from config import AUDIO_CACHE_DIR as CACHE_DIR, CREATE_NO_WINDOW, get_subprocess_env
 
 def separate_vocals(video_id: str) -> dict:
     """Separate vocals from instrumental using Demucs"""
@@ -53,7 +44,13 @@ def separate_vocals(video_id: str) -> dict:
     ]
     
     print(f"[Demucs] Procesando {video_id}...")
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        env=get_subprocess_env(),
+        creationflags=CREATE_NO_WINDOW,
+    )
     
     if result.returncode != 0:
         print(f"[Demucs] Error: {result.stderr}")
@@ -66,7 +63,6 @@ def separate_vocals(video_id: str) -> dict:
     no_vocals_mp3 = os.path.join(demucs_out, "no_vocals.mp3")
     vocals_mp3 = os.path.join(demucs_out, "vocals.mp3")
     
-    ffmpeg = get_ffmpeg_path()
     if os.path.exists(no_vocals_mp3):
         shutil.copy2(no_vocals_mp3, karaoke_file)
     

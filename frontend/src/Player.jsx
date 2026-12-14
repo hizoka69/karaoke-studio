@@ -1,63 +1,87 @@
 import { useState, useEffect, useRef } from "react";
-
-const API = "http://localhost:8765";
+import { API } from "./api";
 
 export default function Player({
   song, onBack, audioRef, playing, currentTime, duration, volume,
-  lyrics, activeLine, singerName, onSingerNameChange,
-  onTogglePlay, onSeek, onVolume, onLyricsChange, formatTime, onFullscreenChange
+  lyrics, lyricsLoading, activeLine, singerName, nextSong, venueName,
+  onTogglePlay, onSeek, onVolume, onLyricsChange, formatTime, onFullscreenChange,
+  karaokeReady, onKaraokeReadyConsumed,
 }) {
   const lyricsRef = useRef(null);
+  const pollRef = useRef(null);
+  const transcribePollRef = useRef(null);
+  const metadataHandlerRef = useRef(null);
+
   const [fullscreen, setFullscreen] = useState(false);
   const [mode, setMode] = useState("original");
   const [sepStatus, setSepStatus] = useState("idle");
   const [karaokeFile, setKaraokeFile] = useState(null);
-  const pollRef = useRef(null);
   const [transcribeStatus, setTranscribeStatus] = useState("idle");
-  const transcribePollRef = useRef(null);
   const [semitones, setSemitones] = useState(0);
   const [pitchLoading, setPitchLoading] = useState(false);
-  const [addedToQueue, setAddedToQueue] = useState(false);
-  const [loadingLyrics, setLoadingLyrics] = useState(false);
 
-  useEffect(() => {
-    if (!song) return;
-    setMode("original");
-    setSepStatus("idle");
-    setKaraokeFile(null);
-    setTranscribeStatus("idle");
-    setSemitones(0);
-    setAddedToQueue(false);
-    setFullscreen(false);
-  }, [song?.video_id]);
-
-  useEffect(() => {
-    if (lyricsRef.current && !fullscreen && activeLine >= 0) {
-      const activeEl = lyricsRef.current.querySelector(".lyric-active");
-      if (activeEl) activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  const clearPolls = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
-  }, [activeLine, fullscreen]);
+    if (transcribePollRef.current) {
+      clearInterval(transcribePollRef.current);
+      transcribePollRef.current = null;
+    }
+  };
 
-  useEffect(() => {
-    if (!audioRef?.current || !song) return;
-    const wasPlaying = playing;
-    const savedTime = currentTime;
-    audioRef.current.src = mode === "karaoke" && karaokeFile
-      ? `${API}/audio/${karaokeFile}`
-      : `${API}/audio/${song.filename}`;
-    audioRef.current.load();
-    audioRef.current.currentTime = savedTime;
-    if (wasPlaying) audioRef.current.play();
-  }, [mode, karaokeFile]);
+  const switchAudioSource = (filename) => {
+    const audio = audioRef?.current;
+    if (!audio || !filename) return;
+
+    const newSrc = `${API}/audio/${encodeURIComponent(filename)}`;
+    if (audio.src === newSrc) return;
+
+    const wasPlaying = !audio.paused;
+    const savedTime = audio.currentTime || 0;
+
+    if (metadataHandlerRef.current) {
+      audio.removeEventListener("loadedmetadata", metadataHandlerRef.current);
+      metadataHandlerRef.current = null;
+    }
+
+    const onLoadedMetadata = () => {
+      audio.removeEventListener("loadedmetadata", onLoadedMetadata);
+      metadataHandlerRef.current = null;
+      if (savedTime > 0) {
+        audio.currentTime = isFinite(audio.duration)
+          ? Math.min(savedTime, audio.duration)
+          : savedTime;
+      }
+      if (wasPlaying) {
+        audio.play().catch(() => {});
+      }
+    };
+
+    metadataHandlerRef.current = onLoadedMetadata;
+    audio.addEventListener("loadedmetadata", onLoadedMetadata);
+    audio.src = newSrc;
+    audio.load();
+  };
 
   const startPolling = (videoId) => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       try {
         const res = await fetch(`${API}/separate/status/${videoId}`);
+        if (!res.ok) return;
         const data = await res.json();
-        if (data.status === "done") { clearInterval(pollRef.current); setSepStatus("done"); setKaraokeFile(data.karaoke); }
-        else if (data.status === "error") { clearInterval(pollRef.current); setSepStatus("error"); }
+        if (data.status === "done" && data.karaoke) {
+          clearInterval(pollRef.current);
+          pollRef.current = null;
+          setSepStatus("done");
+          setKaraokeFile(data.karaoke);
+        } else if (data.status === "error") {
+          clearInterval(pollRef.current);
+          pollRef.current = null;
+          setSepStatus("error");
+        }
       } catch {}
     }, 3000);
   };
@@ -67,17 +91,133 @@ export default function Player({
     transcribePollRef.current = setInterval(async () => {
       try {
         const res = await fetch(`${API}/transcribe/status/${videoId}`);
+        if (!res.ok) return;
         const data = await res.json();
-        if (data.status === "done") { clearInterval(transcribePollRef.current); setTranscribeStatus("done"); onLyricsChange(data); }
-        else if (data.status === "error") { clearInterval(transcribePollRef.current); setTranscribeStatus("error"); }
+        if (data.status === "done") {
+          clearInterval(transcribePollRef.current);
+          transcribePollRef.current = null;
+          setTranscribeStatus("done");
+          onLyricsChange(data);
+        } else if (data.status === "error") {
+          clearInterval(transcribePollRef.current);
+          transcribePollRef.current = null;
+          setTranscribeStatus("error");
+        }
       } catch {}
     }, 4000);
   };
 
+  // Reset state and check cached separation/transcription status when song changes
+  useEffect(() => {
+    if (!song?.video_id) return;
+    let cancelled = false;
+
+    clearPolls();
+    setMode("original");
+    setSepStatus("idle");
+    setKaraokeFile(null);
+    setTranscribeStatus("idle");
+    setSemitones(0);
+    setPitchLoading(false);
+    setFullscreen(false);
+    onFullscreenChange?.(false);
+
+    fetch(`${API}/separate/status/${song.video_id}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (cancelled || !data) return;
+        if (data.status === "done" && data.karaoke) {
+          setSepStatus("done");
+          setKaraokeFile(data.karaoke);
+        } else if (data.status === "processing") {
+          setSepStatus("processing");
+          startPolling(song.video_id);
+        }
+      })
+      .catch(() => {});
+
+    fetch(`${API}/transcribe/status/${song.video_id}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (cancelled || !data) return;
+        if (data.status === "processing") {
+          setTranscribeStatus("processing");
+          startTranscribePolling(song.video_id);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      clearPolls();
+    };
+  }, [song?.video_id]);
+
+  // Clean up audio listener on unmount
   useEffect(() => () => {
-    if (pollRef.current) clearInterval(pollRef.current);
-    if (transcribePollRef.current) clearInterval(transcribePollRef.current);
+    clearPolls();
+    if (audioRef?.current && metadataHandlerRef.current) {
+      audioRef.current.removeEventListener("loadedmetadata", metadataHandlerRef.current);
+      metadataHandlerRef.current = null;
+    }
   }, []);
+
+  // Auto-switch to karaoke mode when queued with "Experiencia Karaoke Full"
+  useEffect(() => {
+    if (!karaokeReady || !song || karaokeReady.videoId !== song.video_id) return;
+    setSepStatus("done");
+    setKaraokeFile(karaokeReady.file);
+    setMode("karaoke");
+    if (semitones !== 0) {
+      applyPitchForTrack(semitones, true, karaokeReady.file);
+    } else {
+      switchAudioSource(karaokeReady.file);
+    }
+    onKaraokeReadyConsumed?.();
+  }, [karaokeReady, song?.video_id]);
+
+  useEffect(() => {
+    if (lyricsRef.current && !fullscreen && activeLine >= 0) {
+      const activeEl = lyricsRef.current.querySelector(".lyric-active");
+      if (activeEl) activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [activeLine, fullscreen]);
+
+  const applyPitchForTrack = async (targetSemitones, useKaraoke, fallbackKaraokeFile = karaokeFile) => {
+    if (!song) return;
+    if (targetSemitones === 0) {
+      const baseFile = useKaraoke && fallbackKaraokeFile ? fallbackKaraokeFile : song.filename;
+      switchAudioSource(baseFile);
+      return;
+    }
+    setPitchLoading(true);
+    try {
+      const res = await fetch(`${API}/pitch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_id: song.video_id,
+          semitones: targetSemitones,
+          use_karaoke: useKaraoke,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.filename) {
+        switchAudioSource(data.filename);
+      }
+    } catch {}
+    finally {
+      setPitchLoading(false);
+    }
+  };
+
+  const handleModeChange = async (newMode) => {
+    if (newMode === mode || pitchLoading) return;
+    if (newMode === "karaoke" && !karaokeFile) return;
+    setMode(newMode);
+    await applyPitchForTrack(semitones, newMode === "karaoke");
+  };
 
   const handleSeparate = async () => {
     setSepStatus("processing");
@@ -87,10 +227,19 @@ export default function Player({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_id: song.video_id }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.status === "cached" || data.status === "done") { setSepStatus("done"); setKaraokeFile(data.karaoke); }
-      else if (data.status === "processing") startPolling(song.video_id);
-    } catch { setSepStatus("error"); }
+      if ((data.status === "cached" || data.status === "done") && data.karaoke) {
+        setSepStatus("done");
+        setKaraokeFile(data.karaoke);
+      } else if (data.status === "processing") {
+        startPolling(song.video_id);
+      } else {
+        setSepStatus("error");
+      }
+    } catch {
+      setSepStatus("error");
+    }
   };
 
   const handleTranscribe = async () => {
@@ -101,57 +250,25 @@ export default function Player({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_id: song.video_id }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.status === "done") { setTranscribeStatus("done"); onLyricsChange(data); }
-      else if (data.status === "processing") startTranscribePolling(song.video_id);
-    } catch { setTranscribeStatus("error"); }
+      if (data.status === "done" || data.lines?.length > 0) {
+        setTranscribeStatus("done");
+        onLyricsChange(data);
+      } else if (data.status === "processing") {
+        startTranscribePolling(song.video_id);
+      } else {
+        setTranscribeStatus("error");
+      }
+    } catch {
+      setTranscribeStatus("error");
+    }
   };
 
   const handlePitch = async (newSemitones) => {
     if (pitchLoading) return;
     setSemitones(newSemitones);
-    if (newSemitones === 0) {
-      const wasPlaying = playing;
-      const savedTime = currentTime;
-      audioRef.current.src = mode === "karaoke" && karaokeFile
-        ? `${API}/audio/${karaokeFile}`
-        : `${API}/audio/${song.filename}`;
-      audioRef.current.load();
-      audioRef.current.currentTime = savedTime;
-      if (wasPlaying) audioRef.current.play();
-      return;
-    }
-    setPitchLoading(true);
-    try {
-      const res = await fetch(`${API}/pitch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ video_id: song.video_id, semitones: newSemitones, use_karaoke: mode === "karaoke" }),
-      });
-      const data = await res.json();
-      if (data.filename) {
-        const wasPlaying = playing;
-        const savedTime = currentTime;
-        audioRef.current.src = `${API}/audio/${data.filename}`;
-        audioRef.current.load();
-        audioRef.current.currentTime = savedTime;
-        if (wasPlaying) audioRef.current.play();
-      }
-    } catch {}
-    finally { setPitchLoading(false); }
-  };
-
-  const handleAddToQueue = async () => {
-    if (!singerName.trim()) return;
-    try {
-      await fetch(`${API}/queue/add`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...song, singer: singerName.trim() }),
-      });
-      setAddedToQueue(true);
-      setTimeout(() => setAddedToQueue(false), 3000);
-    } catch {}
+    await applyPitchForTrack(newSemitones, mode === "karaoke");
   };
 
   const getVisibleLines = () => {
@@ -164,7 +281,7 @@ export default function Player({
   };
 
   if (!song) return null;
-  const lyricsEmpty = !loadingLyrics && (!lyrics?.lines || lyrics.lines.length === 0);
+  const lyricsEmpty = !lyricsLoading && lyrics !== null && (!lyrics.lines || lyrics.lines.length === 0);
 
   return (
     <>
@@ -194,18 +311,22 @@ export default function Player({
               )}
               {sepStatus === "done" && (
                 <div className="mode-toggle">
-                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => setMode("original")}>🎵 Original</button>
-                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => setMode("karaoke")}>🎤 Karaoke</button>
+                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵 Original</button>
+                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤 Karaoke</button>
                 </div>
               )}
-              {sepStatus === "error" && <span className="sep-error">⚠️ Error al procesar</span>}
+              {sepStatus === "error" && (
+                <button className="sep-btn" onClick={handleSeparate}>⚠️ Reintentar quitar voces</button>
+              )}
             </div>
           </div>
 
           {/* Lyrics */}
           <div className="lyrics-stage" ref={lyricsRef}>
-            {loadingLyrics && <div className="lyrics-loading"><span className="spinner large" /><p>Buscando letra...</p></div>}
-            {!loadingLyrics && lyrics?.lines?.length > 0 && (
+            {(lyricsLoading || lyrics === null) && (
+              <div className="lyrics-loading"><span className="spinner large" /><p>Buscando letra...</p></div>
+            )}
+            {!lyricsLoading && lyrics?.lines?.length > 0 && (
               <div className="lyrics-lines">
                 {lyrics.lines.map((line, i) => (
                   <div key={i} className={`lyric-line ${i === activeLine ? "lyric-active" : i < activeLine ? "lyric-past" : "lyric-future"} ${!line.text ? "lyric-empty" : ""}`}>
@@ -224,7 +345,12 @@ export default function Player({
                     <span className="spinner" /><span>Transcribiendo con Whisper...</span><small>1-2 minutos</small>
                   </div>
                 )}
-                {transcribeStatus === "error" && <p className="sep-error">⚠️ Error al transcribir</p>}
+                {transcribeStatus === "error" && (
+                  <>
+                    <p className="sep-error">⚠️ Error al transcribir</p>
+                    <button className="whisper-btn" onClick={handleTranscribe}>🔄 Reintentar con Whisper</button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -260,6 +386,8 @@ export default function Player({
                     song,
                     playing,
                     singerName,
+                    nextSong: nextSong || null,
+                    venueName: venueName || "",
                   });
                 }}>📺 TV</button>
                 <button className="back-song-btn" onClick={onBack}>🔍 Buscar</button>
@@ -307,8 +435,8 @@ export default function Player({
               </div>
               {sepStatus === "done" && (
                 <div className="mode-toggle">
-                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => setMode("original")}>🎵</button>
-                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => setMode("karaoke")}>🎤</button>
+                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵</button>
+                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤</button>
                 </div>
               )}
               <button className="back-song-btn" onClick={() => { setFullscreen(false); onFullscreenChange?.(false); }}>✕ Salir</button>
