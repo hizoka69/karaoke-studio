@@ -67,8 +67,16 @@ body {
 
 .logo {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-brand-svg {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
 }
 
 .logo-icon { font-size: 1.4rem; }
@@ -2197,13 +2205,15 @@ body {
 }
 
 .credits-logo-img {
-  width: 80px;
-  height: 80px;
-  object-fit: cover;
-  border-radius: 16px;
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 20px var(--glow);
-  margin-bottom: 4px;
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  display: block;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  margin-bottom: 6px;
 }
 
 /* ─── Word-by-word Karaoke Highlighting ──────── */
@@ -2321,8 +2331,15 @@ body {
 .setup-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 4px;
+}
+
+.setup-brand-svg {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  display: block;
 }
 
 .setup-brand-icon {
@@ -2764,6 +2781,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.tv-logo-svg {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 14px;
 }
 
 .tv-logo-icon {

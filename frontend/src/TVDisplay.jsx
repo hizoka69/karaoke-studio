@@ -62,7 +62,7 @@ export default function TVDisplay() {
       <div className="tv-stage">
         <div className="tv-waiting">
           <div className="tv-logo">
-            <div className="tv-logo-icon"><Icon name="mic" size={38} /></div>
+            <img src="./logo.svg" alt="Karaoke Studio" className="tv-logo-svg" />
             <h1>{venueName?.trim() || "KARAOKE STUDIO"}</h1>
             <p>BY HIZOKA</p>
           </div>

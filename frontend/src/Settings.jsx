@@ -107,7 +107,7 @@ export default function Settings({ onClose, onSettingsChange }) {
   const [clearStatus, setClearStatus] = useState(null); // null | "ok" | "error"
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
   const [ytDlpStatus, setYtDlpStatus] = useState(null); // null | { ok, text }
-  const [appVersion, setAppVersion] = useState("1.0.0");
+  const [appVersion, setAppVersion] = useState("1.0.1");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState(null);
 
@@ -485,7 +485,7 @@ export default function Settings({ onClose, onSettingsChange }) {
           <div className="settings-section">
             <h3 className="settings-section-title">Créditos</h3>
             <div className="credits-box">
-              <img src="./logo.jpg" alt="Karaoke Studio" className="credits-logo-img" onError={e => { e.target.style.display='none'; }} />
+              <img src="./logo.svg" alt="Karaoke Studio" className="credits-logo-img" />
               <h2 className="credits-appname">Karaoke Studio</h2>
               <p className="credits-tagline">by Hizoka · v{appVersion}</p>
               <div className="credits-divider" />

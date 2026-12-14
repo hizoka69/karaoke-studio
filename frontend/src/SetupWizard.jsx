@@ -121,7 +121,7 @@ export default function SetupWizard() {
       <div className="setup-wrapper">
         <div className="setup-header">
           <div className="setup-brand">
-            <span className="setup-brand-icon"><Icon name="mic" size={18} /></span>
+            <img src="./logo.svg" alt="Karaoke Studio" className="setup-brand-svg" />
             <span className="setup-brand-name">KARAOKE STUDIO</span>
           </div>
           <h1 className="setup-title">Te damos la bienvenida a Karaoke Studio</h1>

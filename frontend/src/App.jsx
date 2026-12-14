@@ -507,7 +507,7 @@ export default function App() {
       <div className="scanlines" />
       <header className="app-header">
         <div className="logo" onClick={() => setView("search")} style={{ cursor: "pointer" }}>
-          <span className="logo-icon"><Icon name="mic" size={22} /></span>
+          <img src="./logo.svg" alt="Karaoke Studio" className="logo-brand-svg" />
           <span className="logo-text">KARAOKE</span>
           <span className="logo-sub">STUDIO BY HIZOKA</span>
         </div>
