@@ -20,17 +20,16 @@ Busca un tema, separa la voz con Demucs, sincroniza o transcribe la letra palabr
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-31-47848F?logo=electron&logoColor=white)
 ![IA Local](https://img.shields.io/badge/IA_Local-CUDA_%7C_CPU-76B900?logo=nvidia&logoColor=white)
+![Licencia](https://img.shields.io/badge/licencia-MIT-blue)
 
 </div>
 
 ---
 
-<!-- Cuando captures una pantalla real de la app, guárdala como docs/screenshot.png y descomenta este bloque:
 <p align="center">
-  <img src="docs/screenshot.png" alt="Karaoke Studio reproduciendo una canción con letra sincronizada" width="900">
-  <br><sub>Reproductor con separación de voces, Voz Guía y letras sincronizadas a 60 FPS.</sub>
+  <img src="docs/screenshot.jpg" alt="Karaoke Studio reproduciendo una canción con letra sincronizada" width="900">
+  <br><sub>Reproductor con separación de voces, Voz Guía, cambio de tono y letras sincronizadas a 60 FPS.</sub>
 </p>
--->
 
 ## El problema
 
@@ -193,7 +192,8 @@ karaoke-studio/
 │       └── styles.css
 └── docs/
     ├── logo-white.svg       Logo HZZ blanco (modo oscuro)
-    └── logo-black.svg       Logo HZZ negro (modo claro)
+    ├── logo-black.svg       Logo HZZ negro (modo claro)
+    └── screenshot.jpg       Captura del reproductor
 ```
 
 ## Preguntas frecuentes
@@ -221,6 +221,10 @@ YouTube cambia sus reglas con frecuencia. En **Ajustes > Mantenimiento** hay un 
 
 No. Todo el procesamiento de audio, separación de voces, cambio de tono y transcripción ocurre 100% de forma local en tu PC. La app solo se conecta a internet para buscar/descargar desde YouTube, consultar letras públicas en LRCLIB y revisar si hay una nueva versión en GitHub Releases.
 </details>
+
+## Licencia
+
+[MIT](LICENSE) — Libre para usar, estudiar, modificar y compartir manteniendo el aviso de autoría.
 
 ---
 
