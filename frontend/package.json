@@ -11,8 +11,8 @@
     "preview": "vite preview",
     "electron:dev": "electron .",
     "electron:setup-preview": "electron . --setup",
-    "electron:build": "vite build && electron-builder build --win --dir",
-    "electron:installer": "vite build && electron-builder build --win nsis"
+    "electron:build": "vite build && electron-builder build --win --dir --publish never",
+    "electron:installer": "vite build && electron-builder build --win nsis --publish never"
   },
   "dependencies": {
     "react": "^18.3.0",

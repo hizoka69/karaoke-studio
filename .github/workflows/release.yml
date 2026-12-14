@@ -29,6 +29,8 @@ jobs:
 
       - name: Build lightweight Windows NSIS installer
         working-directory: frontend
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run electron:installer
 
       - name: Publish GitHub Release with .exe installer
@@ -36,5 +38,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             frontend/dist-electron/KaraokeStudio-Setup-*.exe
