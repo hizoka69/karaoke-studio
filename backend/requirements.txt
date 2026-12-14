@@ -1,0 +1,17 @@
+# Core API & Server
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9
+requests>=2.32.0
+
+# YouTube audio search & download (mantener actualizado)
+yt-dlp>=2026.0.0
+
+# AI Vocal Separation & Transcription
+# Nota: para GPU NVIDIA instalar PyTorch con índice CUDA, p. ej.:
+# pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+torch>=2.5.0
+torchaudio>=2.5.0
+demucs>=4.0.1
+openai-whisper>=20240930
+soundfile>=0.12.1

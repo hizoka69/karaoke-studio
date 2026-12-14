@@ -2738,3 +2738,73 @@ body {
   box-shadow: 0 0 20px var(--glow);
   margin-bottom: 4px;
 }
+
+/* ─── Word-by-word Karaoke Highlighting ──────── */
+.karaoke-word {
+  display: inline;
+  transition: color 0.1s ease, text-shadow 0.1s ease, opacity 0.1s ease;
+}
+
+.word-past {
+  color: var(--accent3);
+  opacity: 0.92;
+}
+
+.word-active {
+  color: #ffffff;
+  text-shadow:
+    0 0 18px var(--accent),
+    0 0 36px var(--accent3);
+}
+
+.word-future {
+  color: rgba(255, 255, 255, 0.45);
+  text-shadow: none;
+}
+
+/* ─── Badge action buttons (Whisper sync/improve) */
+.badge-action-btn {
+  background: rgba(124, 58, 237, 0.2);
+  color: #c4b5fd;
+  border: 1px solid rgba(124, 58, 237, 0.5);
+  border-radius: 20px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-family: 'DM Sans', sans-serif;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.badge-action-btn:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.35);
+  color: #fff;
+}
+.badge-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ─── Lyrics Offset Controls ─────────────────── */
+.offset-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 10px;
+}
+
+.offset-value {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--accent);
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.vocals-guide-compact {
+  margin-top: 0;
+  padding: 5px 10px;
+}

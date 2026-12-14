@@ -24,7 +24,7 @@ export default function TVDisplay() {
     return () => clearTimeout(timer);
   }, [state?.nextSong?.video_id]);
 
-  const { activeLine, lines, song, singerName, nextSong, venueName } = state || {};
+  const { activeLine, activeWord = -1, lines, song, singerName, nextSong, venueName } = state || {};
   const watermarkText = venueName?.trim() || "KARAOKE STUDIO BY HIZOKA";
 
   const getVisibleLines = () => {
@@ -34,6 +34,22 @@ export default function TVDisplay() {
     return lines.slice(start, end + 1).map((line, i) => ({
       ...line, relIndex: start + i - activeLine
     }));
+  };
+
+  const renderLineText = (line, isActive) => {
+    if (!isActive || !line.words?.length) {
+      return line.text || "♪";
+    }
+    return line.words.map((w, idx) => {
+      const cls =
+        idx < activeWord ? "word-past" :
+        idx === activeWord ? "word-active" : "word-future";
+      return (
+        <span key={idx} className={`karaoke-word ${cls}`}>
+          {w.word}{idx < line.words.length - 1 ? " " : ""}
+        </span>
+      );
+    });
   };
 
   const announcement = singerName
@@ -79,7 +95,7 @@ export default function TVDisplay() {
                   "--delay": `${i * 0.06}s`
                 }}
               >
-                {line.text || "♪"}
+                {renderLineText(line, line.relIndex === 0)}
               </div>
             ))}
           </div>

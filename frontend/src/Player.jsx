@@ -2,8 +2,10 @@ import { useState, useEffect, useRef } from "react";
 import { API } from "./api";
 
 export default function Player({
-  song, onBack, audioRef, playing, currentTime, duration, volume,
-  lyrics, lyricsLoading, activeLine, singerName, nextSong, venueName,
+  song, onBack, audioRef, vocalsAudioRef, playing, currentTime, duration, volume,
+  vocalGuideVolume, onVocalGuideVolumeChange,
+  lyrics, lyricsLoading, activeLine, activeWord, lyricsOffset, onLyricsOffsetChange,
+  singerName, nextSong, venueName,
   onTogglePlay, onSeek, onVolume, onLyricsChange, formatTime, onFullscreenChange,
   karaokeReady, onKaraokeReadyConsumed,
 }) {
@@ -11,11 +13,13 @@ export default function Player({
   const pollRef = useRef(null);
   const transcribePollRef = useRef(null);
   const metadataHandlerRef = useRef(null);
+  const vocalsMetadataHandlerRef = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
   const [mode, setMode] = useState("original");
   const [sepStatus, setSepStatus] = useState("idle");
   const [karaokeFile, setKaraokeFile] = useState(null);
+  const [vocalsFile, setVocalsFile] = useState(null);
   const [transcribeStatus, setTranscribeStatus] = useState("idle");
   const [semitones, setSemitones] = useState(0);
   const [pitchLoading, setPitchLoading] = useState(false);
@@ -29,6 +33,92 @@ export default function Player({
       clearInterval(transcribePollRef.current);
       transcribePollRef.current = null;
     }
+  };
+
+  const stopVocalGuideAudio = () => {
+    const vAudio = vocalsAudioRef?.current;
+    if (!vAudio) return;
+    if (vocalsMetadataHandlerRef.current) {
+      vAudio.removeEventListener("loadedmetadata", vocalsMetadataHandlerRef.current);
+      vocalsMetadataHandlerRef.current = null;
+    }
+    vAudio.pause();
+  };
+
+  const loadVocalGuideTrack = (filename, targetGuideVol) => {
+    const vAudio = vocalsAudioRef?.current;
+    const mainAudio = audioRef?.current;
+    if (!vAudio || !mainAudio || !filename) return;
+
+    const newSrc = `${API}/audio/${encodeURIComponent(filename)}`;
+    vAudio.volume = Math.max(0, Math.min(1, volume * targetGuideVol));
+
+    if (vAudio.src === newSrc) {
+      if (targetGuideVol <= 0) {
+        vAudio.pause();
+      } else {
+        vAudio.currentTime = mainAudio.currentTime || 0;
+        if (!mainAudio.paused) vAudio.play().catch(() => {});
+      }
+      return;
+    }
+
+    if (vocalsMetadataHandlerRef.current) {
+      vAudio.removeEventListener("loadedmetadata", vocalsMetadataHandlerRef.current);
+      vocalsMetadataHandlerRef.current = null;
+    }
+
+    const onLoaded = () => {
+      vAudio.removeEventListener("loadedmetadata", onLoaded);
+      vocalsMetadataHandlerRef.current = null;
+      const t = mainAudio.currentTime || 0;
+      if (t > 0) {
+        vAudio.currentTime = isFinite(vAudio.duration) ? Math.min(t, vAudio.duration) : t;
+      }
+      vAudio.volume = Math.max(0, Math.min(1, volume * targetGuideVol));
+      if (targetGuideVol > 0 && !mainAudio.paused) {
+        vAudio.play().catch(() => {});
+      }
+    };
+
+    vocalsMetadataHandlerRef.current = onLoaded;
+    vAudio.addEventListener("loadedmetadata", onLoaded);
+    vAudio.src = newSrc;
+    vAudio.load();
+  };
+
+  const syncVocalGuideForCurrentState = async (
+    targetMode,
+    targetSemitones,
+    targetGuideVol,
+    overrideVocalsFile = vocalsFile
+  ) => {
+    if (targetMode !== "karaoke" || !overrideVocalsFile || targetGuideVol <= 0) {
+      stopVocalGuideAudio();
+      return;
+    }
+
+    if (targetSemitones === 0) {
+      loadVocalGuideTrack(overrideVocalsFile, targetGuideVol);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API}/pitch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_id: song.video_id,
+          semitones: targetSemitones,
+          track: "vocals",
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.filename) {
+        loadVocalGuideTrack(data.filename, targetGuideVol);
+      }
+    } catch {}
   };
 
   const switchAudioSource = (filename) => {
@@ -65,6 +155,25 @@ export default function Player({
     audio.load();
   };
 
+  const refreshSeparationStatus = async (videoId) => {
+    try {
+      const res = await fetch(`${API}/separate/status/${videoId}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.status === "done" && data.karaoke) {
+        setSepStatus("done");
+        setKaraokeFile(data.karaoke);
+        if (data.vocals) setVocalsFile(data.vocals);
+      } else if (data.status === "processing") {
+        setSepStatus("processing");
+        startPolling(videoId);
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  };
+
   const startPolling = (videoId) => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
@@ -77,6 +186,7 @@ export default function Player({
           pollRef.current = null;
           setSepStatus("done");
           setKaraokeFile(data.karaoke);
+          if (data.vocals) setVocalsFile(data.vocals);
         } else if (data.status === "error") {
           clearInterval(pollRef.current);
           pollRef.current = null;
@@ -98,6 +208,8 @@ export default function Player({
           transcribePollRef.current = null;
           setTranscribeStatus("done");
           onLyricsChange(data);
+          // Whisper on CUDA may have auto-separated vocals — unlock Karaoke toggle for free
+          refreshSeparationStatus(videoId);
         } else if (data.status === "error") {
           clearInterval(transcribePollRef.current);
           transcribePollRef.current = null;
@@ -113,9 +225,11 @@ export default function Player({
     let cancelled = false;
 
     clearPolls();
+    stopVocalGuideAudio();
     setMode("original");
     setSepStatus("idle");
     setKaraokeFile(null);
+    setVocalsFile(null);
     setTranscribeStatus("idle");
     setSemitones(0);
     setPitchLoading(false);
@@ -129,6 +243,7 @@ export default function Player({
         if (data.status === "done" && data.karaoke) {
           setSepStatus("done");
           setKaraokeFile(data.karaoke);
+          if (data.vocals) setVocalsFile(data.vocals);
         } else if (data.status === "processing") {
           setSepStatus("processing");
           startPolling(song.video_id);
@@ -153,12 +268,16 @@ export default function Player({
     };
   }, [song?.video_id]);
 
-  // Clean up audio listener on unmount
+  // Clean up audio listeners on unmount
   useEffect(() => () => {
     clearPolls();
     if (audioRef?.current && metadataHandlerRef.current) {
       audioRef.current.removeEventListener("loadedmetadata", metadataHandlerRef.current);
       metadataHandlerRef.current = null;
+    }
+    if (vocalsAudioRef?.current && vocalsMetadataHandlerRef.current) {
+      vocalsAudioRef.current.removeEventListener("loadedmetadata", vocalsMetadataHandlerRef.current);
+      vocalsMetadataHandlerRef.current = null;
     }
   }, []);
 
@@ -167,11 +286,13 @@ export default function Player({
     if (!karaokeReady || !song || karaokeReady.videoId !== song.video_id) return;
     setSepStatus("done");
     setKaraokeFile(karaokeReady.file);
+    if (karaokeReady.vocals) setVocalsFile(karaokeReady.vocals);
     setMode("karaoke");
     if (semitones !== 0) {
-      applyPitchForTrack(semitones, true, karaokeReady.file);
+      applyPitchForTrack(semitones, true, karaokeReady.file, karaokeReady.vocals || vocalsFile);
     } else {
       switchAudioSource(karaokeReady.file);
+      syncVocalGuideForCurrentState("karaoke", 0, vocalGuideVolume, karaokeReady.vocals || vocalsFile);
     }
     onKaraokeReadyConsumed?.();
   }, [karaokeReady, song?.video_id]);
@@ -183,13 +304,22 @@ export default function Player({
     }
   }, [activeLine, fullscreen]);
 
-  const applyPitchForTrack = async (targetSemitones, useKaraoke, fallbackKaraokeFile = karaokeFile) => {
+  const applyPitchForTrack = async (
+    targetSemitones,
+    useKaraoke,
+    fallbackKaraokeFile = karaokeFile,
+    fallbackVocalsFile = vocalsFile
+  ) => {
     if (!song) return;
+    const targetMode = useKaraoke ? "karaoke" : "original";
+
     if (targetSemitones === 0) {
       const baseFile = useKaraoke && fallbackKaraokeFile ? fallbackKaraokeFile : song.filename;
       switchAudioSource(baseFile);
+      await syncVocalGuideForCurrentState(targetMode, 0, vocalGuideVolume, fallbackVocalsFile);
       return;
     }
+
     setPitchLoading(true);
     try {
       const res = await fetch(`${API}/pitch`, {
@@ -198,7 +328,7 @@ export default function Player({
         body: JSON.stringify({
           video_id: song.video_id,
           semitones: targetSemitones,
-          use_karaoke: useKaraoke,
+          track: targetMode,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -206,6 +336,7 @@ export default function Player({
       if (data.filename) {
         switchAudioSource(data.filename);
       }
+      await syncVocalGuideForCurrentState(targetMode, targetSemitones, vocalGuideVolume, fallbackVocalsFile);
     } catch {}
     finally {
       setPitchLoading(false);
@@ -216,7 +347,15 @@ export default function Player({
     if (newMode === mode || pitchLoading) return;
     if (newMode === "karaoke" && !karaokeFile) return;
     setMode(newMode);
+    if (newMode === "original") {
+      stopVocalGuideAudio();
+    }
     await applyPitchForTrack(semitones, newMode === "karaoke");
+  };
+
+  const handleVocalGuideChange = async (val) => {
+    onVocalGuideVolumeChange?.(val);
+    await syncVocalGuideForCurrentState(mode, semitones, val);
   };
 
   const handleSeparate = async () => {
@@ -232,6 +371,7 @@ export default function Player({
       if ((data.status === "cached" || data.status === "done") && data.karaoke) {
         setSepStatus("done");
         setKaraokeFile(data.karaoke);
+        if (data.vocals) setVocalsFile(data.vocals);
       } else if (data.status === "processing") {
         startPolling(song.video_id);
       } else {
@@ -242,21 +382,26 @@ export default function Player({
     }
   };
 
-  const handleTranscribe = async () => {
+  const handleTranscribe = async (force = false) => {
     setTranscribeStatus("processing");
     try {
       const res = await fetch(`${API}/transcribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ video_id: song.video_id }),
+        body: JSON.stringify({ video_id: song.video_id, force }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.status === "done" || data.lines?.length > 0) {
+      if (!force && (data.status === "done" || data.lines?.length > 0)) {
         setTranscribeStatus("done");
         onLyricsChange(data);
+        refreshSeparationStatus(song.video_id);
       } else if (data.status === "processing") {
         startTranscribePolling(song.video_id);
+      } else if (data.status === "done") {
+        setTranscribeStatus("done");
+        onLyricsChange(data);
+        refreshSeparationStatus(song.video_id);
       } else {
         setTranscribeStatus("error");
       }
@@ -280,8 +425,30 @@ export default function Player({
     }));
   };
 
+  const renderLineContent = (line, isActive) => {
+    if (!isActive || !line.words?.length) {
+      return line.text || "♪";
+    }
+    return line.words.map((w, idx) => {
+      const cls =
+        idx < activeWord ? "word-past" :
+        idx === activeWord ? "word-active" : "word-future";
+      return (
+        <span key={idx} className={`karaoke-word ${cls}`}>
+          {w.word}{idx < line.words.length - 1 ? " " : ""}
+        </span>
+      );
+    });
+  };
+
   if (!song) return null;
   const lyricsEmpty = !lyricsLoading && lyrics !== null && (!lyrics.lines || lyrics.lines.length === 0);
+  const canUpgradePlainLyrics = lyrics?.found && !lyrics?.synced && transcribeStatus !== "processing";
+  const canImproveWhisperFromVocals =
+    lyrics?.source === "whisper" &&
+    lyrics?.audio_source !== "vocals" &&
+    Boolean(vocalsFile) &&
+    transcribeStatus !== "processing";
 
   return (
     <>
@@ -296,10 +463,31 @@ export default function Player({
               <h2 className="player-song-title">{song.parsed_title}</h2>
               <p className="player-artist">{song.parsed_artist}</p>
               <div className="player-badges">
-                {lyrics?.source === "whisper" && <span className="badge badge-whisper">🤖 Generada por IA</span>}
-                {lyrics?.synced && lyrics?.source !== "whisper" && <span className="badge badge-sync">🎵 Letra sincronizada</span>}
-                {lyrics?.found && !lyrics?.synced && <span className="badge badge-plain">📄 Letra disponible</span>}
+                {lyrics?.source === "whisper" && (
+                  <span className="badge badge-whisper">
+                    🤖 IA {lyrics?.audio_source === "vocals" ? "(voz aislada)" : ""}
+                  </span>
+                )}
+                {lyrics?.synced && lyrics?.source !== "whisper" && (
+                  <span className="badge badge-sync">🎵 Letra sincronizada</span>
+                )}
+                {lyrics?.found && !lyrics?.synced && (
+                  <span className="badge badge-plain">📄 Letra sin sincronizar</span>
+                )}
                 {lyrics && !lyrics.found && <span className="badge badge-none">Sin letra</span>}
+                {canUpgradePlainLyrics && (
+                  <button className="badge-action-btn" onClick={() => handleTranscribe(false)}>
+                    🤖 Sincronizar con Whisper
+                  </button>
+                )}
+                {canImproveWhisperFromVocals && (
+                  <button className="badge-action-btn" onClick={() => handleTranscribe(true)}>
+                    🔄 Mejorar con voz aislada
+                  </button>
+                )}
+                {transcribeStatus === "processing" && !lyricsEmpty && (
+                  <span className="badge badge-whisper">⏳ Transcribiendo con Whisper...</span>
+                )}
               </div>
             </div>
             <div className="sep-controls">
@@ -310,10 +498,27 @@ export default function Player({
                 </div>
               )}
               {sepStatus === "done" && (
-                <div className="mode-toggle">
-                  <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵 Original</button>
-                  <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤 Karaoke</button>
-                </div>
+                <>
+                  <div className="mode-toggle">
+                    <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵 Original</button>
+                    <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤 Karaoke</button>
+                  </div>
+                  {mode === "karaoke" && vocalsFile && (
+                    <div className="vocals-guide">
+                      <span className="vocals-label">🗣️ Voz guía</span>
+                      <input
+                        type="range"
+                        className="vocals-slider"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={vocalGuideVolume}
+                        onChange={e => handleVocalGuideChange(parseFloat(e.target.value))}
+                      />
+                      <span className="vocals-value">{Math.round(vocalGuideVolume * 100)}%</span>
+                    </div>
+                  )}
+                </>
               )}
               {sepStatus === "error" && (
                 <button className="sep-btn" onClick={handleSeparate}>⚠️ Reintentar quitar voces</button>
@@ -330,7 +535,7 @@ export default function Player({
               <div className="lyrics-lines">
                 {lyrics.lines.map((line, i) => (
                   <div key={i} className={`lyric-line ${i === activeLine ? "lyric-active" : i < activeLine ? "lyric-past" : "lyric-future"} ${!line.text ? "lyric-empty" : ""}`}>
-                    {line.text || "♪"}
+                    {renderLineContent(line, i === activeLine)}
                   </div>
                 ))}
               </div>
@@ -339,16 +544,16 @@ export default function Player({
               <div className="lyrics-empty">
                 <span>🎤</span>
                 <p>No se encontró letra para esta canción</p>
-                {transcribeStatus === "idle" && <button className="whisper-btn" onClick={handleTranscribe}>🤖 Generar con IA (Whisper)</button>}
+                {transcribeStatus === "idle" && <button className="whisper-btn" onClick={() => handleTranscribe(false)}>🤖 Generar con IA (Whisper)</button>}
                 {transcribeStatus === "processing" && (
                   <div className="sep-processing">
-                    <span className="spinner" /><span>Transcribiendo con Whisper...</span><small>1-2 minutos</small>
+                    <span className="spinner" /><span>Transcribiendo con Whisper...</span><small>1-2 minutos (aísla voz si hay GPU)</small>
                   </div>
                 )}
                 {transcribeStatus === "error" && (
                   <>
                     <p className="sep-error">⚠️ Error al transcribir</p>
-                    <button className="whisper-btn" onClick={handleTranscribe}>🔄 Reintentar con Whisper</button>
+                    <button className="whisper-btn" onClick={() => handleTranscribe(true)}>🔄 Reintentar con Whisper</button>
                   </>
                 )}
               </div>
@@ -369,7 +574,16 @@ export default function Player({
                 <span>🔊</span>
               </div>
               <button className="play-btn" onClick={onTogglePlay}>{playing ? "⏸" : "▶"}</button>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                {lyrics?.synced && (
+                  <div className="offset-controls" title="Ajustar sincronización de letra">
+                    <span className="pitch-label">⏱️ Sync</span>
+                    <button className="pitch-btn" onClick={() => onLyricsOffsetChange?.(Number((lyricsOffset - 0.25).toFixed(2)))}>-</button>
+                    <span className="offset-value">{lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}</span>
+                    <button className="pitch-btn" onClick={() => onLyricsOffsetChange?.(Number((lyricsOffset + 0.25).toFixed(2)))}>+</button>
+                    {lyricsOffset !== 0 && <button className="pitch-reset" onClick={() => onLyricsOffsetChange?.(0)}>↺</button>}
+                  </div>
+                )}
                 <div className="pitch-controls">
                   <span className="pitch-label">🎼 Tono</span>
                   <button className="pitch-btn" onClick={() => handlePitch(semitones - 1)} disabled={semitones <= -6 || pitchLoading}>▼</button>
@@ -382,6 +596,7 @@ export default function Player({
                 <button className="back-song-btn tv-btn" onClick={() => {
                   if (window.electronAPI) window.electronAPI.openTV({
                     activeLine,
+                    activeWord,
                     lines: lyrics?.lines || [],
                     song,
                     playing,
@@ -408,7 +623,7 @@ export default function Player({
               <div className="karaoke-lines-wrap">
                 {getVisibleLines().map((line, i) => (
                   <div key={i} className={`karaoke-line ${line.relIndex === 0 ? "karaoke-line-active" : line.relIndex < 0 ? "karaoke-line-past" : "karaoke-line-future"}`} style={{ "--dist": Math.abs(line.relIndex) }}>
-                    {line.text || "♪"}
+                    {renderLineContent(line, line.relIndex === 0)}
                   </div>
                 ))}
               </div>
@@ -433,6 +648,21 @@ export default function Player({
                 <input type="range" className="volume-slider" min={0} max={1} step={0.01} value={volume} onChange={e => onVolume(parseFloat(e.target.value))} />
                 <span>🔊</span>
               </div>
+              {sepStatus === "done" && mode === "karaoke" && vocalsFile && (
+                <div className="vocals-guide vocals-guide-compact" title="Volumen voz guía">
+                  <span className="vocals-label">🗣️</span>
+                  <input
+                    type="range"
+                    className="vocals-slider"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={vocalGuideVolume}
+                    onChange={e => handleVocalGuideChange(parseFloat(e.target.value))}
+                  />
+                  <span className="vocals-value">{Math.round(vocalGuideVolume * 100)}%</span>
+                </div>
+              )}
               {sepStatus === "done" && (
                 <div className="mode-toggle">
                   <button className={`mode-btn ${mode === "original" ? "active" : ""}`} onClick={() => handleModeChange("original")}>🎵</button>
