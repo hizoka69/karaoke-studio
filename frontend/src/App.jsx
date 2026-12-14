@@ -64,6 +64,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState(loadSettings());
   const [karaokeReady, setKaraokeReady] = useState(null); // { videoId, file, vocals }
+  const [updateBanner, setUpdateBanner] = useState(null); // { latestVersion, downloadUrl, releaseUrl }
 
   const clearKaraokePoll = () => {
     if (karaokePollRef.current) {
@@ -104,7 +105,66 @@ export default function App() {
         window.electronAPI.setWindowMode(s.windowMode);
       }
     });
+
+    // Silent check for newer GitHub Release 4s after startup
+    const updateTimer = setTimeout(() => {
+      window.electronAPI?.checkForUpdates?.()
+        .then(res => {
+          if (res?.ok && res?.updateAvailable) {
+            setUpdateBanner(res);
+          }
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => clearTimeout(updateTimer);
   }, [isSetup]);
+
+  // Global keyboard shortcuts (Space, Left/Right seek, Up/Down volume, F fullscreen, Esc close)
+  useEffect(() => {
+    if (isSetup || isTV) return;
+    const onKeyDown = (e) => {
+      const tag = (e.target?.tagName || "").toLowerCase();
+      const isTyping = tag === "input" || tag === "textarea" || e.target?.isContentEditable;
+
+      if (e.key === "Escape") {
+        if (exitState) { setExitState(null); return; }
+        if (showSettings) { setShowSettings(false); return; }
+        if (isFullscreen) { setIsFullscreen(false); return; }
+        return;
+      }
+
+      if (isTyping || showSettings || exitState) return;
+      if (!currentSong) return;
+
+      if (e.code === "Space" && tag !== "button") {
+        e.preventDefault();
+        if (audioRef.current) {
+          if (audioRef.current.paused) audioRef.current.play().catch(() => {});
+          else audioRef.current.pause();
+        }
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const next = Math.max(0, (audioRef.current?.currentTime || 0) - 5);
+        handleSeek(next);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const maxT = audioRef.current?.duration || duration || 0;
+        const next = Math.min(maxT, (audioRef.current?.currentTime || 0) + 5);
+        handleSeek(next);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        handleVolume(Math.min(1, Number((volume + 0.05).toFixed(2))));
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        handleVolume(Math.max(0, Number((volume - 0.05).toFixed(2))));
+      } else if (e.key.toLowerCase() === "f" && view === "player") {
+        e.preventDefault();
+        setIsFullscreen(prev => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isSetup, isTV, exitState, showSettings, isFullscreen, currentSong, view, duration, volume]);
 
   useEffect(() => () => {
     clearKaraokePoll();
@@ -458,6 +518,25 @@ export default function App() {
         </div>
       </header>
 
+      {updateBanner && !isFullscreen && (
+        <div className="update-banner">
+          <span>✨ Nueva versión <strong>v{updateBanner.latestVersion}</strong> disponible</span>
+          <div className="update-banner-actions">
+            <button
+              className="update-download-btn"
+              onClick={() => {
+                const url = updateBanner.downloadUrl || updateBanner.releaseUrl;
+                if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
+                else window.open(url, "_blank");
+              }}
+            >
+              ⬇️ Descargar
+            </button>
+            <button className="update-dismiss-btn" onClick={() => setUpdateBanner(null)}>✕</button>
+          </div>
+        </div>
+      )}
+
       <Queue onPlaySong={handlePlayFromQueue} queue={queue} onQueueChange={fetchQueue} />
 
       <main className="app-main">
@@ -495,6 +574,7 @@ export default function App() {
             onVolume={handleVolume}
             onLyricsChange={setLyrics}
             formatTime={formatTime}
+            fullscreen={isFullscreen}
             onFullscreenChange={setIsFullscreen}
             karaokeReady={karaokeReady}
             onKaraokeReadyConsumed={() => setKaraokeReady(null)}

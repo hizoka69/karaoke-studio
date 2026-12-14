@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onSyncState: (callback) => subscribe('sync-state', callback),
   isTV: () => new URLSearchParams(window.location.search).get('tv') === '1',
 
+  // App metadata & GitHub Releases updater
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  openExternal: (url) => ipcRenderer.send('open-external', url),
+
   // Automated First-Run Setup & Maintenance
   isSetup: () => new URLSearchParams(window.location.search).get('setup') === '1',
   getSetupBootstrap: () => ipcRenderer.invoke('setup-bootstrap'),

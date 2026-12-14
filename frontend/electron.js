@@ -11,6 +11,7 @@ const {
   runAutomatedSetup,
   updateYtDlp,
   createInitialSteps,
+  checkForUpdates,
 } = require('./setupManager')
 
 let mainWindow
@@ -18,6 +19,19 @@ let tvWindow
 let backendProcess
 let frontendServer
 let setupInProgress = false
+
+// Single-instance lock: prevents opening duplicate windows & colliding on port 8765
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+}
 
 function getPaths() {
   if (app.isPackaged) {
@@ -47,7 +61,7 @@ function getPreloadPath() {
 
 function killOldBackend() {
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| find ":8765"\') do taskkill /F /PID %a', {
+    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":8765" ^| findstr "LISTENING"\') do taskkill /F /PID %a', {
       shell: 'cmd.exe',
       windowsHide: true,
       stdio: 'ignore',
@@ -212,6 +226,14 @@ function setupSession() {
   })
 }
 
+function getWindowIcon() {
+  const candidates = [
+    path.join(__dirname, 'dist', 'icon.ico'),
+    path.join(__dirname, 'public', 'icon.ico'),
+  ]
+  return candidates.find((p) => fs.existsSync(p))
+}
+
 function createWindow(showSetup = false) {
   const { indexHtml } = getPaths()
 
@@ -221,6 +243,7 @@ function createWindow(showSetup = false) {
     minWidth: 900,
     minHeight: 600,
     title: 'Karaoke Studio by Hizoka',
+    icon: getWindowIcon(),
     backgroundColor: '#080a0f',
     kiosk: false,
     webPreferences: {
@@ -258,6 +281,19 @@ function sendToMain(channel, payload) {
     mainWindow.webContents.send(channel, payload)
   }
 }
+
+// ─── IPC: App Version & Updates ──────────────
+ipcMain.handle('get-app-version', () => app.getVersion())
+
+ipcMain.handle('check-for-updates', async () => {
+  return await checkForUpdates(app.getVersion())
+})
+
+ipcMain.on('open-external', (_, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    shell.openExternal(url)
+  }
+})
 
 // ─── IPC: Automated Setup & Maintenance ──────
 ipcMain.handle('setup-bootstrap', () => {
@@ -432,24 +468,26 @@ ipcMain.handle('get-displays', () => {
 })
 
 // ─── App lifecycle ────────────────────────────
-app.whenReady().then(async () => {
-  setupSession()
-  killOldBackend()
-  startFrontendServer()
+if (gotSingleInstanceLock) {
+  app.whenReady().then(async () => {
+    setupSession()
+    killOldBackend()
+    startFrontendServer()
 
-  const { backendDir } = getPaths()
-  const layout = getLayout()
-  const runtime = resolveRuntime(layout, backendDir, app.isPackaged)
+    const { backendDir } = getPaths()
+    const layout = getLayout()
+    const runtime = resolveRuntime(layout, backendDir, app.isPackaged)
 
-  if (runtime.ready) {
-    startBackend(runtime)
-    await waitForBackend(30000)
-    createWindow(false)
-  } else {
-    console.log('[Setup] Runtime not configured yet — opening Setup Wizard')
-    createWindow(true)
-  }
-})
+    if (runtime.ready) {
+      startBackend(runtime)
+      await waitForBackend(30000)
+      createWindow(false)
+    } else {
+      console.log('[Setup] Runtime not configured yet — opening Setup Wizard')
+      createWindow(true)
+    }
+  })
+}
 
 app.on('before-quit', () => {
   stopBackend()

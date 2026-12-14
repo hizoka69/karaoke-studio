@@ -213,7 +213,7 @@ function downloadFile(url, destPath, onProgress, redirectsLeft = 6) {
       reject(err)
     })
 
-    req.setTimeout(30000, () => {
+    req.setTimeout(60000, () => {
       req.destroy(new Error(`Timeout descargando ${url}`))
     })
   })
@@ -434,14 +434,33 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         (l) => log(l)
       )
 
-      detail = 'Instalando FastAPI, yt-dlp, Demucs y Whisper...'
+      detail = 'Instalando FastAPI, yt-dlp, Demucs y faster-whisper...'
       overallPercent = 48
       pushState()
-      log('Instalando librerías base de Karaoke Studio...')
+      log('Instalando librerías base de Karaoke Studio (protegiendo versión de PyTorch)...')
+
+      // Pin exact PyTorch variant so demucs never overwrites CUDA wheels with CPU PyPI wheels
+      const constraintsPath = path.join(layout.runtimeDir, 'torch-constraints.txt')
+      const suffix = hardware.torchVariant === 'cu121' ? '+cu121' : '+cpu'
+      fs.writeFileSync(
+        constraintsPath,
+        `torch==2.5.1${suffix}\ntorchaudio==2.5.1${suffix}\n`,
+        'utf-8'
+      )
 
       await runCommandStreaming(
         layout.uvExe,
-        ['pip', 'install', '--python', pythonExe, ...CORE_PACKAGES],
+        [
+          'pip',
+          'install',
+          '--python',
+          pythonExe,
+          '-c',
+          constraintsPath,
+          '--extra-index-url',
+          torchIndex,
+          ...CORE_PACKAGES,
+        ],
         {},
         (l) => log(l)
       )
@@ -603,6 +622,74 @@ async function updateYtDlp(layout, backendDir, isPackaged) {
   return { ok: true, version: versionOut, logs: logs.slice(-20) }
 }
 
+function compareSemver(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1
+  }
+  return 0
+}
+
+function checkForUpdates(currentVersion, repo = 'hizoka69/karaoke-studio') {
+  return new Promise((resolve) => {
+    const url = `https://api.github.com/repos/${repo}/releases/latest`
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': `KaraokeStudio/${currentVersion}`,
+          Accept: 'application/vnd.github+json',
+        },
+      },
+      (res) => {
+        let body = ''
+        res.on('data', (chunk) => { body += chunk.toString('utf-8') })
+        res.on('end', () => {
+          if (res.statusCode === 404) {
+            resolve({ ok: true, currentVersion, updateAvailable: false, noReleaseYet: true })
+            return
+          }
+          if (res.statusCode !== 200) {
+            resolve({ ok: false, currentVersion, updateAvailable: false, error: `HTTP ${res.statusCode}` })
+            return
+          }
+          try {
+            const release = JSON.parse(body)
+            const latestTag = release.tag_name || release.name || currentVersion
+            const latestVersion = String(latestTag).replace(/^v/i, '')
+            const updateAvailable = compareSemver(latestVersion, currentVersion) > 0
+            const exeAsset = (release.assets || []).find((a) =>
+              String(a.name || '').toLowerCase().endsWith('.exe')
+            )
+            resolve({
+              ok: true,
+              currentVersion,
+              latestVersion,
+              updateAvailable,
+              downloadUrl: exeAsset?.browser_download_url || release.html_url || '',
+              releaseUrl: release.html_url || `https://github.com/${repo}/releases`,
+              releaseNotes: release.body || '',
+              publishedAt: release.published_at || '',
+            })
+          } catch (err) {
+            resolve({ ok: false, currentVersion, updateAvailable: false, error: err.message })
+          }
+        })
+      }
+    )
+
+    req.on('error', (err) => {
+      resolve({ ok: false, currentVersion, updateAvailable: false, error: err.message })
+    })
+    req.setTimeout(8000, () => {
+      req.destroy()
+      resolve({ ok: false, currentVersion, updateAvailable: false, error: 'Timeout' })
+    })
+  })
+}
+
 module.exports = {
   getRuntimeLayout,
   resolveRuntime,
@@ -610,4 +697,6 @@ module.exports = {
   runAutomatedSetup,
   updateYtDlp,
   createInitialSteps,
+  compareSemver,
+  checkForUpdates,
 }

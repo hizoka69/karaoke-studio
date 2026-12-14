@@ -106,6 +106,9 @@ export default function Settings({ onClose, onSettingsChange }) {
   const [clearStatus, setClearStatus] = useState(null); // null | "ok" | "error"
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
   const [ytDlpStatus, setYtDlpStatus] = useState(null); // null | { ok, text }
+  const [appVersion, setAppVersion] = useState("1.0.0");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState(null);
 
   const isElectron = Boolean(window.electronAPI?.setWindowMode);
 
@@ -113,7 +116,22 @@ export default function Settings({ onClose, onSettingsChange }) {
     applySettings(settings);
     fetchCacheInfo();
     fetchSystemInfo();
+    window.electronAPI?.getAppVersion?.().then(v => { if (v) setAppVersion(v); }).catch(() => {});
   }, []);
+
+  const handleCheckUpdates = async () => {
+    if (!window.electronAPI?.checkForUpdates || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateResult(null);
+    try {
+      const res = await window.electronAPI.checkForUpdates();
+      setUpdateResult(res);
+    } catch {
+      setUpdateResult({ ok: false, error: "No se pudo consultar GitHub" });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const fetchCacheInfo = async () => {
     try {
@@ -373,11 +391,40 @@ export default function Settings({ onClose, onSettingsChange }) {
                   >
                     🛠️ Verificar entorno y modelos
                   </button>
+                  <button
+                    className="option-btn"
+                    onClick={handleCheckUpdates}
+                    disabled={checkingUpdate}
+                  >
+                    {checkingUpdate ? "⏳ Buscando..." : "⬆️ Buscar actualizaciones"}
+                  </button>
                 </div>
                 {ytDlpStatus && (
                   <p className="settings-hint" style={{ color: ytDlpStatus.ok ? "#22c55e" : "var(--accent2)" }}>
                     {ytDlpStatus.ok ? `✅ ${ytDlpStatus.text}` : `⚠️ ${ytDlpStatus.text}`}
                   </p>
+                )}
+                {updateResult && (
+                  <div className="settings-hint" style={{ marginTop: "4px" }}>
+                    {updateResult.ok && updateResult.updateAvailable ? (
+                      <span style={{ color: "var(--accent)" }}>
+                        ✨ Nueva versión <strong>v{updateResult.latestVersion}</strong> disponible —{" "}
+                        <button
+                          className="badge-action-btn"
+                          onClick={() => {
+                            const url = updateResult.downloadUrl || updateResult.releaseUrl;
+                            window.electronAPI?.openExternal?.(url);
+                          }}
+                        >
+                          ⬇️ Descargar instalador
+                        </button>
+                      </span>
+                    ) : updateResult.ok ? (
+                      <span style={{ color: "#22c55e" }}>✅ Estás usando la última versión (v{appVersion})</span>
+                    ) : (
+                      <span style={{ color: "var(--accent2)" }}>⚠️ {updateResult.error || "Error al comprobar actualizaciones"}</span>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -396,7 +443,8 @@ export default function Settings({ onClose, onSettingsChange }) {
                 { icon: "📺", title: "Proyectar en TV", desc: "Presiona el botón TV para abrir la letra en el segundo monitor o TV conectada." },
                 { icon: "📋", title: "Cola de canciones", desc: "Usa los ⋯ en cada resultado para agregar canciones a la cola. El barman las va poniendo en orden." },
                 { icon: "🎼", title: "Ajustar tono", desc: "Usa los botones ▼ ▲ del Tono para subir o bajar hasta 6 semitonos sin perder calidad." },
-                { icon: "⚙️", title: "Ajustes", desc: "Cambia el color de la app, tamaño de letra, modo de pantalla y nombre del local desde aquí." },
+                { icon: "⌨️", title: "Atajos de teclado", desc: "Espacio (Play/Pausa), ← / → (±5s), ↑ / ↓ (Volumen), F (Modo Karaoke pantalla completa), Esc (Salir)." },
+                { icon: "⚙️", title: "Ajustes", desc: "Cambia el color de la app, tamaño de letra, modelo de Whisper, modo de pantalla y nombre del local desde aquí." },
               ].map((step, i) => (
                 <div key={i} className="tutorial-step">
                   <span className="tutorial-icon">{step.icon}</span>
@@ -415,7 +463,7 @@ export default function Settings({ onClose, onSettingsChange }) {
             <div className="credits-box">
               <img src="./logo.jpg" alt="Karaoke Studio" className="credits-logo-img" onError={e => { e.target.style.display='none'; }} />
               <h2 className="credits-appname">Karaoke Studio</h2>
-              <p className="credits-tagline">by Hizoka</p>
+              <p className="credits-tagline">by Hizoka · v{appVersion}</p>
               <div className="credits-divider" />
               <p className="credits-author">Diseñado y desarrollado por</p>
               <p className="credits-name">Joaquín  Alonso Hernández Castro</p>

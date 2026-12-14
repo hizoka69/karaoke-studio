@@ -28,9 +28,17 @@
     "appId": "com.hizoka.karaokestudio",
     "productName": "Karaoke Studio",
     "icon": "public/icon.ico",
+    "compression": "maximum",
     "directories": {
       "output": "dist-electron"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "hizoka69",
+        "repo": "karaoke-studio"
+      }
+    ],
     "files": [
       "dist/**/*",
       "electron.js",
@@ -51,7 +59,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "artifactName": "KaraokeStudio-Setup-${version}.exe",
+      "uninstallDisplayName": "Karaoke Studio"
     },
     "extraFiles": [
       {

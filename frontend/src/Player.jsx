@@ -6,7 +6,7 @@ export default function Player({
   vocalGuideVolume, onVocalGuideVolumeChange,
   lyrics, lyricsLoading, activeLine, activeWord, lyricsOffset, onLyricsOffsetChange,
   singerName, nextSong, venueName,
-  onTogglePlay, onSeek, onVolume, onLyricsChange, formatTime, onFullscreenChange,
+  onTogglePlay, onSeek, onVolume, onLyricsChange, formatTime, fullscreen, onFullscreenChange,
   karaokeReady, onKaraokeReadyConsumed,
 }) {
   const lyricsRef = useRef(null);
@@ -15,7 +15,6 @@ export default function Player({
   const metadataHandlerRef = useRef(null);
   const vocalsMetadataHandlerRef = useRef(null);
 
-  const [fullscreen, setFullscreen] = useState(false);
   const [mode, setMode] = useState("original");
   const [sepStatus, setSepStatus] = useState("idle");
   const [karaokeFile, setKaraokeFile] = useState(null);
@@ -233,7 +232,6 @@ export default function Player({
     setTranscribeStatus("idle");
     setSemitones(0);
     setPitchLoading(false);
-    setFullscreen(false);
     onFullscreenChange?.(false);
 
     fetch(`${API}/separate/status/${song.video_id}`)
@@ -605,7 +603,7 @@ export default function Player({
                   {semitones !== 0 && <button className="pitch-reset" onClick={() => handlePitch(0)}>↺</button>}
                   {pitchLoading && <span className="spinner" />}
                 </div>
-                <button className="back-song-btn" onClick={() => { setFullscreen(true); onFullscreenChange?.(true); }}>⛶ Karaoke</button>
+                <button className="back-song-btn" onClick={() => onFullscreenChange?.(true)}>⛶ Karaoke</button>
                 <button className="back-song-btn tv-btn" onClick={() => {
                   if (window.electronAPI) window.electronAPI.openTV({
                     activeLine,
@@ -682,7 +680,7 @@ export default function Player({
                   <button className={`mode-btn ${mode === "karaoke" ? "active" : ""}`} onClick={() => handleModeChange("karaoke")}>🎤</button>
                 </div>
               )}
-              <button className="back-song-btn" onClick={() => { setFullscreen(false); onFullscreenChange?.(false); }}>✕ Salir</button>
+              <button className="back-song-btn" onClick={() => onFullscreenChange?.(false)}>✕ Salir</button>
             </div>
           </div>
         </div>
