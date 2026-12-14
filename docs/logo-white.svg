@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="HZZ Icono Blanco">
+  <defs>
+    <mask id="hzz-mask-white">
+      <rect width="512" height="512" fill="black" />
+      <path d="M 140 320 C 102 342, 84 376, 84 422 C 84 442, 94 450, 114 454 Q 256 476, 392 454 L 388 418 L 334 328 Z" fill="white" />
+      <path d="M 256 48 C 276 48, 294 58, 314 72 L 354 100 C 382 120, 396 146, 396 184 L 396 248 C 396 286, 376 312, 344 332 L 292 362 C 270 374, 242 374, 220 362 L 168 332 C 136 312, 116 286, 116 248 L 116 184 C 116 146, 130 120, 158 100 L 198 72 C 218 58, 236 48, 256 48 Z" fill="white" />
+      <path d="M 256 102 C 272 102, 286 110, 302 120 L 336 142 C 356 155, 366 174, 364 198 L 360 242 C 358 266, 344 282, 322 296 L 282 318 C 266 327, 246 327, 230 318 L 190 296 C 168 282, 154 266, 152 242 L 148 198 C 146 174, 156 155, 176 142 L 210 120 C 226 110, 240 102, 256 102 Z" fill="black" />
+      <path d="M 176 212 C 188 178, 224 176, 239 216 C 220 198, 196 198, 176 212 Z" fill="white" />
+      <path d="M 336 212 C 324 178, 288 176, 273 216 C 292 198, 316 198, 336 212 Z" fill="white" />
+      <path d="M 134 316 L 182 344" fill="none" stroke="black" stroke-width="18" stroke-linecap="round" />
+      <path d="M 216 348 L 256 412 L 296 348" fill="none" stroke="black" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 102 426 L 115 426 L 119 420 L 123 434 L 128 412 L 133 442 L 137 423 L 152 424 L 141 436 L 155 437 M 158 424 L 172 425 L 161 437 L 174 438 L 178 429 L 181 436 L 185 433 L 198 434" fill="none" stroke="black" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+      <g transform="translate(360, 282) rotate(-27)">
+        <path d="M -36 40 L 36 40 L 28 172 Q 26 190, 0 190 Q -26 190, -28 172 Z" fill="black" />
+        <path d="M -27 46 L 27 46 L 20 164 Q 19 178, 0 178 Q -19 178, -20 164 Z" fill="white" />
+        <path d="M 28 96 L 11 104" fill="none" stroke="black" stroke-width="11" stroke-linecap="round" />
+        <rect x="-12" y="190" width="24" height="13" rx="6.5" fill="white" />
+        <circle cx="0" cy="0" r="56" fill="black" />
+        <circle cx="0" cy="0" r="44" fill="white" />
+      </g>
+      <path d="M 320 304 L 344 280 M 334 318 L 365 287" fill="none" stroke="black" stroke-width="11" stroke-linecap="round" />
+    </mask>
+  </defs>
+  <rect width="512" height="512" fill="#FFFFFF" mask="url(#hzz-mask-white)" />
+</svg>
