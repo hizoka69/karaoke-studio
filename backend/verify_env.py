@@ -8,11 +8,19 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-from config import CREATE_NO_WINDOW, get_ffmpeg_path, get_subprocess_env
+from config import (
+    CREATE_NO_WINDOW,
+    ensure_ffmpeg_in_path,
+    get_ffmpeg_path,
+    get_ffprobe_path,
+    get_subprocess_env,
+)
 
 
 def check_ffmpeg():
+    ensure_ffmpeg_in_path()
     ffmpeg = get_ffmpeg_path()
+    ffprobe = get_ffprobe_path()
     env = get_subprocess_env()
     try:
         res = subprocess.run(
@@ -27,7 +35,7 @@ def check_ffmpeg():
         ffprobe_ok = False
         try:
             probe_res = subprocess.run(
-                ["ffprobe", "-version"],
+                [ffprobe, "-version"],
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -41,6 +49,7 @@ def check_ffmpeg():
             "available": res.returncode == 0,
             "ffprobe_available": ffprobe_ok,
             "path": ffmpeg,
+            "ffprobe_path": ffprobe,
             "rubberband": "rubberband" in out.lower(),
         }
     except Exception as e:

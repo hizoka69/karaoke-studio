@@ -562,8 +562,19 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
 
   // ─── STEP 3: Download AI Models (Demucs + Whisper) ──────
   const ffmpegPath = findAvailableFfmpeg(layout, backendDir) || 'ffmpeg'
+  const runtimeBinDirs = [layout.binDir]
+  if (ffmpegPath !== 'ffmpeg') {
+    const ffDir = path.dirname(ffmpegPath)
+    if (!runtimeBinDirs.includes(ffDir)) runtimeBinDirs.unshift(ffDir)
+  }
+  const mergedPath = [
+    ...runtimeBinDirs.filter((d) => fs.existsSync(d)),
+    process.env.PATH || '',
+  ].join(path.delimiter)
+
   const pyEnv = {
     ...process.env,
+    PATH: mergedPath,
     PYTHONUTF8: '1',
     HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
     KARAOKE_CACHE: layout.cacheDir,

@@ -107,7 +107,7 @@ export default function Settings({ onClose, onSettingsChange }) {
   const [clearStatus, setClearStatus] = useState(null); // null | "ok" | "error"
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
   const [ytDlpStatus, setYtDlpStatus] = useState(null); // null | { ok, text }
-  const [appVersion, setAppVersion] = useState("1.0.1");
+  const [appVersion, setAppVersion] = useState("1.0.2");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState(null);
 

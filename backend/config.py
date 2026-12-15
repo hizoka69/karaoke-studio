@@ -24,6 +24,19 @@ def get_ffmpeg_path() -> str:
     return "ffmpeg"
 
 
+def get_ffprobe_path() -> str:
+    """Return ffprobe.exe alongside get_ffmpeg_path(), or fallback to system ffprobe."""
+    ffmpeg_path = get_ffmpeg_path()
+    if ffmpeg_path != "ffmpeg":
+        candidate = os.path.join(
+            os.path.dirname(ffmpeg_path),
+            "ffprobe.exe" if os.name == "nt" else "ffprobe",
+        )
+        if os.path.exists(candidate):
+            return candidate
+    return "ffprobe"
+
+
 def get_subprocess_env() -> dict:
     """Return process environment with local ffmpeg directory prepended to PATH."""
     env = os.environ.copy()
