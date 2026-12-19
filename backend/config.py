@@ -14,11 +14,11 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt"
 
 
 def get_ffmpeg_path() -> str:
-    """Return explicit KARAOKE_FFMPEG, local bundled ffmpeg.exe, or fallback to system ffmpeg."""
+    """Return explicit KARAOKE_FFMPEG, local bundled ffmpeg, or fallback to system ffmpeg."""
     env_ffmpeg = os.environ.get("KARAOKE_FFMPEG")
     if env_ffmpeg and os.path.exists(env_ffmpeg):
         return env_ffmpeg
-    local = os.path.join(BACKEND_DIR, "ffmpeg.exe")
+    local = os.path.join(BACKEND_DIR, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     if os.path.exists(local):
         return local
     return "ffmpeg"

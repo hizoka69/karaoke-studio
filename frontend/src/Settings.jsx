@@ -375,6 +375,8 @@ export default function Settings({ onClose, onSettingsChange }) {
                     <strong>Aceleración:</strong>
                     {systemInfo.cuda ? (
                       <><Icon name="zap" size={13} /> CUDA ({systemInfo.gpu_name})</>
+                    ) : systemInfo.mps ? (
+                      <><Icon name="zap" size={13} /> Apple Metal ({systemInfo.gpu_name || "Apple Silicon MPS"})</>
                     ) : (
                       <><Icon name="monitor" size={13} /> CPU</>
                     )}

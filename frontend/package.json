@@ -12,7 +12,9 @@
     "electron:dev": "electron .",
     "electron:setup-preview": "electron . --setup",
     "electron:build": "vite build && electron-builder build --win --dir --publish never",
-    "electron:installer": "vite build && electron-builder build --win nsis --publish never"
+    "electron:installer": "vite build && electron-builder build --win nsis --publish never",
+    "electron:installer:mac-arm64": "vite build && electron-builder build --mac dmg --arm64 --publish never",
+    "electron:installer:mac-x64": "vite build && electron-builder build --mac dmg --x64 --publish never"
   },
   "dependencies": {
     "react": "^18.3.0",
@@ -62,6 +64,39 @@
       "createStartMenuShortcut": true,
       "artifactName": "KaraokeStudio-Setup-${version}.exe",
       "uninstallDisplayName": "Karaoke Studio"
+    },
+    "mac": {
+      "icon": "public/icon.png",
+      "category": "public.app-category.music",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "KaraokeStudio-Mac-${arch}-${version}.dmg"
+    },
+    "dmg": {
+      "title": "Karaoke Studio ${version}",
+      "icon": "public/icon.png",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     },
     "extraFiles": [
       {

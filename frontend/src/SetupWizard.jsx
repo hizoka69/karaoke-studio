@@ -129,9 +129,15 @@ export default function SetupWizard() {
             Prepararemos todo lo que necesitas para empezar a cantar con IA. La configuración es automática.
           </p>
           {hardware && (
-            <div className={`setup-hw-pill ${hardware.hasNvidia ? "hw-gpu" : "hw-cpu"}`}>
+            <div className={`setup-hw-pill ${hardware.hasNvidia || hardware.hasMps ? "hw-gpu" : "hw-cpu"}`}>
               <span className="setup-hw-dot" />
-              <span>{hardware.hasNvidia ? `GPU detectada: ${hardware.gpuName} (CUDA)` : "Modo CPU (sin GPU NVIDIA)"}</span>
+              <span>
+                {hardware.hasNvidia
+                  ? `GPU detectada: ${hardware.gpuName} (CUDA)`
+                  : hardware.hasMps
+                  ? `GPU detectada: ${hardware.gpuName} (Apple MPS)`
+                  : hardware.label || "Modo CPU"}
+              </span>
             </div>
           )}
         </div>

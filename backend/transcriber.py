@@ -326,15 +326,19 @@ def transcribe_audio(
         raise Exception(f"Audio not found: {mix_file}")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    has_fast_demucs = device == "cuda" or bool(
+        getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()
+    )
 
     audio_source = "mix"
     target_audio = mix_file
     if os.path.exists(vocals_file):
         target_audio = vocals_file
         audio_source = "vocals"
-    elif auto_separate_on_cuda and device == "cuda":
+    elif auto_separate_on_cuda and has_fast_demucs:
         try:
-            print(f"[Whisper] Separando voces con Demucs (CUDA) antes de transcribir {video_id}...")
+            accel = "CUDA" if device == "cuda" else "Apple MPS"
+            print(f"[Whisper] Separando voces con Demucs ({accel}) antes de transcribir {video_id}...")
             separate_vocals(video_id)
             if os.path.exists(vocals_file):
                 target_audio = vocals_file
