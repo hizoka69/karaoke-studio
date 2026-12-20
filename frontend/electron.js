@@ -54,18 +54,29 @@ function getLayout() {
 }
 
 function getPreloadPath() {
-  return app.isPackaged
-    ? path.join(path.dirname(app.getPath('exe')), 'preload.js')
-    : path.join(__dirname, 'preload.js')
+  if (app.isPackaged) {
+    const besideExe = path.join(path.dirname(app.getPath('exe')), 'preload.js')
+    if (fs.existsSync(besideExe)) return besideExe
+    const inResources = path.join(process.resourcesPath, 'preload.js')
+    if (fs.existsSync(inResources)) return inResources
+  }
+  return path.join(__dirname, 'preload.js')
 }
 
 function killOldBackend() {
   try {
-    execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":8765" ^| findstr /I "LISTENING ESCUCHANDO"\') do taskkill /F /PID %a', {
-      shell: 'cmd.exe',
-      windowsHide: true,
-      stdio: 'ignore',
-    })
+    if (process.platform === 'win32') {
+      execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr ":8765" ^| findstr /I "LISTENING ESCUCHANDO"\') do taskkill /F /PID %a', {
+        shell: 'cmd.exe',
+        windowsHide: true,
+        stdio: 'ignore',
+      })
+    } else {
+      execSync('lsof -ti :8765 | xargs kill -9 2>/dev/null || true', {
+        shell: '/bin/sh',
+        stdio: 'ignore',
+      })
+    }
   } catch (e) {
     // No hay proceso corriendo - está bien
   }
@@ -74,13 +85,20 @@ function killOldBackend() {
 function stopBackend() {
   if (backendProcess) {
     const pid = backendProcess.pid
+    const proc = backendProcess
     backendProcess = null
     try {
-      execSync(`taskkill /F /T /PID ${pid}`, {
-        shell: 'cmd.exe',
-        windowsHide: true,
-        stdio: 'ignore',
-      })
+      if (process.platform === 'win32') {
+        execSync(`taskkill /F /T /PID ${pid}`, {
+          shell: 'cmd.exe',
+          windowsHide: true,
+          stdio: 'ignore',
+        })
+      } else {
+        try { proc.kill('SIGTERM') } catch {}
+        try { execSync(`pkill -9 -P ${pid} 2>/dev/null || true`, { shell: '/bin/sh', stdio: 'ignore' }) } catch {}
+        try { process.kill(pid, 'SIGKILL') } catch {}
+      }
     } catch (e) {}
   }
   killOldBackend()
@@ -162,14 +180,22 @@ function startBackend(runtime) {
     const ffDir = path.dirname(resolved.ffmpegPath)
     if (!runtimeBinDirs.includes(ffDir)) runtimeBinDirs.unshift(ffDir)
   }
+  const extraUnixPaths = process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : []
   const existingPath = process.env.PATH || ''
-  const mergedPath = [...runtimeBinDirs.filter((d) => fs.existsSync(d)), existingPath].join(path.delimiter)
+  const mergedPath = [
+    ...runtimeBinDirs.filter((d) => fs.existsSync(d)),
+    existingPath,
+    ...extraUnixPaths.filter((d) => fs.existsSync(d)),
+  ]
+    .filter(Boolean)
+    .join(path.delimiter)
 
   const childEnv = {
     ...process.env,
     PATH: mergedPath,
     PYTHONUTF8: '1',
     HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
+    ...(process.platform === 'darwin' ? { PYTORCH_ENABLE_MPS_FALLBACK: '1' } : {}),
     KARAOKE_CACHE: layout.cacheDir,
     ...(resolved.ffmpegPath && resolved.ffmpegPath !== 'ffmpeg'
       ? { KARAOKE_FFMPEG: resolved.ffmpegPath }
@@ -238,6 +264,8 @@ function setupSession() {
 
 function getWindowIcon() {
   const candidates = [
+    path.join(__dirname, 'dist', process.platform === 'darwin' ? 'icon.png' : 'icon.ico'),
+    path.join(__dirname, 'public', process.platform === 'darwin' ? 'icon.png' : 'icon.ico'),
     path.join(__dirname, 'dist', 'icon.ico'),
     path.join(__dirname, 'public', 'icon.ico'),
   ]

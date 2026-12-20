@@ -23,34 +23,48 @@ def separate_vocals(video_id: str) -> dict:
     if not os.path.exists(input_file):
         raise Exception(f"Audio not found: {input_file}")
     
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if torch.cuda.is_available():
+        device = "cuda"
+    elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        device = "mps"
+    else:
+        device = "cpu"
     print(f"[Demucs] Usando: {device.upper()}")
     
     output_dir = os.path.join(CACHE_DIR, "demucs_temp")
     os.makedirs(output_dir, exist_ok=True)
     
     python_exe = sys.executable
-    
-    # Usar --mp3 para evitar el problema con torchaudio y WAV
-    cmd = [
-        python_exe, "-m", "demucs",
-        "--two-stems", "vocals",
-        "-d", device,
-        "-o", output_dir,
-        "-n", "htdemucs",
-        "--mp3",
-        "--mp3-bitrate", "192",
-        input_file
-    ]
-    
+
+    def _run_demucs(target_device: str):
+        # Usar --mp3 para evitar el problema con torchaudio y WAV
+        cmd = [
+            python_exe, "-m", "demucs",
+            "--two-stems", "vocals",
+            "-d", target_device,
+            "-o", output_dir,
+            "-n", "htdemucs",
+            "--mp3",
+            "--mp3-bitrate", "192",
+            input_file,
+        ]
+        env = get_subprocess_env()
+        if target_device == "mps":
+            env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            env=env,
+            creationflags=CREATE_NO_WINDOW,
+        )
+
     print(f"[Demucs] Procesando {video_id}...")
-    result = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        env=get_subprocess_env(),
-        creationflags=CREATE_NO_WINDOW,
-    )
+    result = _run_demucs(device)
+
+    if result.returncode != 0 and device == "mps":
+        print(f"[Demucs] MPS falló ({result.stderr[-250:]}), reintentando en CPU...")
+        result = _run_demucs("cpu")
     
     if result.returncode != 0:
         print(f"[Demucs] Error: {result.stderr}")
