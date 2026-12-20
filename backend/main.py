@@ -15,7 +15,7 @@ from config import (
     LYRICS_CACHE_DIR,
     SETTINGS_FILE,
 )
-from downloader import download_audio, search_songs
+from downloader import download_audio, get_album_tracks, get_artist_catalog, search_songs
 from lyrics import get_lyrics
 from separator import separate_vocals
 from transcriber import get_active_engine, transcribe_audio
@@ -102,7 +102,31 @@ def system_info():
 @app.get("/search")
 def search_song(q: str):
     try:
-        return {"results": search_songs(q)}
+        return search_songs(q)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/artist/catalog")
+def artist_catalog(channel_url: str, name: str = ""):
+    try:
+        return get_artist_catalog(channel_url, artist_name=name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/artist/album")
+def artist_album(playlist_url: str, artist: str = ""):
+    try:
+        return get_album_tracks(playlist_url, artist_name=artist)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

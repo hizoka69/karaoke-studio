@@ -41,6 +41,8 @@ export default function App() {
   const [view, setView] = useState("search");
   const [lastQuery, setLastQuery] = useState("");
   const [lastResults, setLastResults] = useState([]);
+  const [lastArtists, setLastArtists] = useState([]);
+  const [lastArtistState, setLastArtistState] = useState(null);
   const [isTV, setIsTV] = useState(false);
   const [isSetup, setIsSetup] = useState(
     () =>
@@ -554,8 +556,12 @@ export default function App() {
             onSongSelect={handleSongSelect}
             savedQuery={lastQuery}
             savedResults={lastResults}
+            savedArtists={lastArtists}
+            savedArtistState={lastArtistState}
             onQueryChange={setLastQuery}
             onResultsChange={setLastResults}
+            onArtistsChange={setLastArtists}
+            onArtistStateChange={setLastArtistState}
           />
         ) : (
           <Player
