@@ -77,12 +77,18 @@ def system_info():
     from config import get_ffmpeg_path
 
     cuda = bool(torch.cuda.is_available())
-    gpu_name = torch.cuda.get_device_name(0) if cuda else None
+    mps = bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
+    gpu_name = (
+        torch.cuda.get_device_name(0)
+        if cuda
+        else ("Apple Silicon (MPS)" if mps else None)
+    )
     saved_settings = load_settings_data()
     return {
         "python": sys.version.split()[0],
         "torch": getattr(torch, "__version__", "unknown"),
         "cuda": cuda,
+        "mps": mps,
         "gpu_name": gpu_name,
         "yt_dlp": getattr(getattr(yt_dlp, "version", None), "__version__", "unknown"),
         "whisper_engine": get_active_engine(),

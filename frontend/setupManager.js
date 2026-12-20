@@ -4,12 +4,66 @@ const http = require('http')
 const https = require('https')
 const path = require('path')
 
+const IS_WIN = process.platform === 'win32'
+const IS_MAC = process.platform === 'darwin'
+
 const UV_WIN_URL =
   'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
 const FFMPEG_WIN_URL =
   'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
 const DENO_WIN_URL =
   'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip'
+
+function getPlatformBinaries(arch = process.arch) {
+  if (IS_WIN) {
+    return {
+      uvUrl: UV_WIN_URL,
+      uvArchive: 'uv.zip',
+      uvName: 'uv.exe',
+      ffmpegBundleUrl: FFMPEG_WIN_URL,
+      ffmpegUrls: null,
+      ffprobeUrls: null,
+      ffmpegName: 'ffmpeg.exe',
+      ffprobeName: 'ffprobe.exe',
+      denoUrl: DENO_WIN_URL,
+      denoName: 'deno.exe',
+    }
+  }
+
+  const isArm64 = arch === 'arm64'
+  return {
+    uvUrl: isArm64
+      ? 'https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-apple-darwin.tar.gz'
+      : 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-apple-darwin.tar.gz',
+    uvArchive: 'uv.tar.gz',
+    uvName: 'uv',
+    ffmpegBundleUrl: null,
+    ffmpegUrls: isArm64
+      ? [
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/snapshot/ffmpeg.zip',
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip',
+        ]
+      : [
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip',
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/snapshot/ffmpeg.zip',
+        ],
+    ffprobeUrls: isArm64
+      ? [
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/snapshot/ffprobe.zip',
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffprobe.zip',
+        ]
+      : [
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffprobe.zip',
+          'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/snapshot/ffprobe.zip',
+        ],
+    ffmpegName: 'ffmpeg',
+    ffprobeName: 'ffprobe',
+    denoUrl: isArm64
+      ? 'https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip'
+      : 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-apple-darwin.zip',
+    denoName: 'deno',
+  }
+}
 
 const CORE_PACKAGES = [
   'fastapi>=0.115.0',
@@ -35,11 +89,13 @@ function getRuntimeLayout(userDataDir, backendDir, isPackaged) {
     binDir,
     venvDir,
     cacheDir,
-    uvExe: path.join(binDir, 'uv.exe'),
-    ffmpegExe: path.join(binDir, 'ffmpeg.exe'),
-    ffprobeExe: path.join(binDir, 'ffprobe.exe'),
-    denoExe: path.join(binDir, 'deno.exe'),
-    managedPythonExe: path.join(venvDir, 'Scripts', 'python.exe'),
+    uvExe: path.join(binDir, IS_WIN ? 'uv.exe' : 'uv'),
+    ffmpegExe: path.join(binDir, IS_WIN ? 'ffmpeg.exe' : 'ffmpeg'),
+    ffprobeExe: path.join(binDir, IS_WIN ? 'ffprobe.exe' : 'ffprobe'),
+    denoExe: path.join(binDir, IS_WIN ? 'deno.exe' : 'deno'),
+    managedPythonExe: IS_WIN
+      ? path.join(venvDir, 'Scripts', 'python.exe')
+      : path.join(venvDir, 'bin', 'python3'),
     stateFile: path.join(runtimeDir, 'runtime-state.json'),
   }
 }
@@ -48,9 +104,15 @@ function findAvailableFfmpeg(layout, backendDir) {
   if (fs.existsSync(layout.ffmpegExe) && fs.existsSync(layout.ffprobeExe)) {
     return layout.ffmpegExe
   }
-  const localFf = path.join(backendDir, 'ffmpeg.exe')
+  const localFf = path.join(backendDir, IS_WIN ? 'ffmpeg.exe' : 'ffmpeg')
   if (fs.existsSync(localFf)) {
     return localFf
+  }
+  const extraPaths = IS_MAC ? ['/opt/homebrew/bin', '/usr/local/bin'] : []
+  for (const dir of extraPaths) {
+    const ff = path.join(dir, 'ffmpeg')
+    const fp = path.join(dir, 'ffprobe')
+    if (fs.existsSync(ff) && fs.existsSync(fp)) return ff
   }
   try {
     execFileSync('ffmpeg', ['-version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
@@ -63,6 +125,11 @@ function findAvailableFfmpeg(layout, backendDir) {
 
 function hasDenoRuntime(layout) {
   if (fs.existsSync(layout.denoExe)) return true
+  if (IS_MAC) {
+    for (const p of ['/opt/homebrew/bin/deno', '/usr/local/bin/deno']) {
+      if (fs.existsSync(p)) return true
+    }
+  }
   try {
     execFileSync('deno', ['--version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
     return true
@@ -97,8 +164,10 @@ function resolveRuntime(layout, backendDir, isPackaged) {
 
   // Fallback for local dev or legacy bundled python-embed / venv312
   if (!forceSetup) {
-    const embedPy = path.join(backendDir, 'python-embed', 'python.exe')
-    const venvPy = path.join(backendDir, 'venv312', 'Scripts', 'python.exe')
+    const embedPy = path.join(backendDir, 'python-embed', IS_WIN ? 'python.exe' : 'python3')
+    const venvPy = IS_WIN
+      ? path.join(backendDir, 'venv312', 'Scripts', 'python.exe')
+      : path.join(backendDir, 'venv312', 'bin', 'python3')
     const localPy = fs.existsSync(embedPy)
       ? embedPy
       : !isPackaged && fs.existsSync(venvPy)
@@ -126,6 +195,40 @@ function resolveRuntime(layout, backendDir, isPackaged) {
 }
 
 function detectHardware() {
+  if (IS_MAC) {
+    let chipName = ''
+    try {
+      chipName = execFileSync('sysctl', ['-n', 'machdep.cpu.brand_string'], {
+        encoding: 'utf-8',
+        timeout: 3000,
+      }).trim()
+    } catch {}
+
+    if (process.arch === 'arm64') {
+      return {
+        hasNvidia: false,
+        hasMps: true,
+        platform: 'darwin',
+        arch: 'arm64',
+        gpuName: chipName || 'Apple Silicon',
+        driver: '',
+        torchVariant: 'mps',
+        label: `${chipName || 'Apple Silicon'} (Apple Metal MPS)`,
+      }
+    }
+
+    return {
+      hasNvidia: false,
+      hasMps: false,
+      platform: 'darwin',
+      arch: process.arch,
+      gpuName: null,
+      driver: '',
+      torchVariant: 'mac-x64-cpu',
+      label: `${chipName || 'Mac Intel'} (CPU)`,
+    }
+  }
+
   try {
     const out = execFileSync(
       'nvidia-smi',
@@ -137,6 +240,9 @@ function detectHardware() {
     if (gpuName) {
       return {
         hasNvidia: true,
+        hasMps: false,
+        platform: process.platform,
+        arch: process.arch,
         gpuName,
         driver: driver || '',
         torchVariant: 'cu121',
@@ -149,6 +255,9 @@ function detectHardware() {
 
   return {
     hasNvidia: false,
+    hasMps: false,
+    platform: process.platform,
+    arch: process.arch,
     gpuName: null,
     driver: '',
     torchVariant: 'cpu',
@@ -269,26 +378,63 @@ function runCommandStreaming(exe, args, options = {}, onLine) {
   })
 }
 
-async function extractZip(zipPath, destDir, onLine) {
+async function downloadFileWithFallback(urls, destPath, onProgress) {
+  let lastErr = null
+  for (const url of urls) {
+    try {
+      return await downloadFile(url, destPath, onProgress)
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  throw lastErr || new Error('No se pudo descargar el archivo desde ninguna fuente')
+}
+
+function makeExecutable(filePath) {
+  if (IS_WIN) return
+  try {
+    fs.chmodSync(filePath, 0o755)
+  } catch {}
+  if (IS_MAC) {
+    try {
+      execFileSync('xattr', ['-d', 'com.apple.quarantine', filePath], {
+        stdio: 'ignore',
+        timeout: 3000,
+      })
+    } catch {}
+  }
+}
+
+async function extractArchive(archivePath, destDir, onLine) {
   fs.mkdirSync(destDir, { recursive: true })
-  const escapedZip = zipPath.replace(/'/g, "''")
-  const escapedDest = destDir.replace(/'/g, "''")
-  await runCommandStreaming(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '${escapedZip}' -DestinationPath '${escapedDest}' -Force`,
-    ],
-    {},
-    onLine
-  )
+  if (IS_WIN) {
+    const escapedZip = archivePath.replace(/'/g, "''")
+    const escapedDest = destDir.replace(/'/g, "''")
+    await runCommandStreaming(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '${escapedZip}' -DestinationPath '${escapedDest}' -Force`,
+      ],
+      {},
+      onLine
+    )
+    return
+  }
+
+  if (archivePath.endsWith('.tar.gz') || archivePath.endsWith('.tgz')) {
+    await runCommandStreaming('tar', ['-xzf', archivePath, '-C', destDir], {}, onLine)
+  } else {
+    await runCommandStreaming('unzip', ['-o', '-q', archivePath, '-d', destDir], {}, onLine)
+  }
 }
 
 function findFileRecursive(dir, targetName) {
   const entries = fs.readdirSync(dir, { withFileTypes: true })
   for (const entry of entries) {
+    if (entry.name === '__MACOSX' || entry.name.startsWith('._')) continue
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) {
       const found = findFileRecursive(full, targetName)
@@ -315,6 +461,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
   fs.mkdirSync(layout.cacheDir, { recursive: true })
 
   const hardware = detectHardware()
+  const bins = getPlatformBinaries(hardware.arch)
   const steps = createInitialSteps()
   let overallPercent = 0
   let currentStep = 1
@@ -362,12 +509,12 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
     } else {
       if (!fs.existsSync(layout.uvExe)) {
         detail = 'Descargando gestor rápido de Python (uv)...'
-        log(`Descargando uv desde ${UV_WIN_URL}`)
+        log(`Descargando uv desde ${bins.uvUrl}`)
         pushState()
 
-        const uvZip = path.join(layout.runtimeDir, 'uv.zip')
+        const uvArchivePath = path.join(layout.runtimeDir, bins.uvArchive)
         const uvTmp = path.join(layout.runtimeDir, 'uv_extract')
-        await downloadFile(UV_WIN_URL, uvZip, ({ percent }) => {
+        await downloadFile(bins.uvUrl, uvArchivePath, ({ percent }) => {
           overallPercent = Math.round(percent * 0.08)
           detail = `Descargando gestor de Python (uv)... ${percent}%`
           pushState()
@@ -375,12 +522,13 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
 
         detail = 'Extrayendo gestor de Python...'
         pushState()
-        await extractZip(uvZip, uvTmp, (l) => log(l))
-        const foundUv = findFileRecursive(uvTmp, 'uv.exe')
-        if (!foundUv) throw new Error('No se encontró uv.exe dentro del archivo descargado')
+        await extractArchive(uvArchivePath, uvTmp, (l) => log(l))
+        const foundUv = findFileRecursive(uvTmp, bins.uvName)
+        if (!foundUv) throw new Error(`No se encontró ${bins.uvName} dentro del archivo descargado`)
         fs.copyFileSync(foundUv, layout.uvExe)
+        makeExecutable(layout.uvExe)
         fs.rmSync(uvTmp, { recursive: true, force: true })
-        fs.rmSync(uvZip, { force: true })
+        fs.rmSync(uvArchivePath, { force: true })
         log(`uv listo en ${layout.uvExe}`)
       }
 
@@ -421,100 +569,182 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
     setStepStatus(1, 'running')
 
     if (!reuseLocal) {
-      const torchIndex =
-        hardware.torchVariant === 'cu121'
-          ? 'https://download.pytorch.org/whl/cu121'
-          : 'https://download.pytorch.org/whl/cpu'
-
-      detail = hardware.hasNvidia
-        ? `Instalando PyTorch con aceleración CUDA (${hardware.gpuName})...`
-        : 'Instalando PyTorch (modo CPU)...'
-      overallPercent = 30
-      pushState()
-      log(`Instalando PyTorch (${hardware.torchVariant}) desde ${torchIndex}`)
-
-      await runCommandStreaming(
-        layout.uvExe,
-        [
-          'pip',
-          'install',
-          '--python',
-          pythonExe,
-          'torch==2.5.1',
-          'torchaudio==2.5.1',
-          '--index-url',
-          torchIndex,
-        ],
-        {},
-        (l) => log(l)
-      )
-
-      detail = 'Instalando FastAPI, yt-dlp, Demucs y faster-whisper...'
-      overallPercent = 48
-      pushState()
-      log('Instalando librerías base de Karaoke Studio (protegiendo versión de PyTorch)...')
-
-      // Pin exact PyTorch variant so demucs never overwrites CUDA wheels with CPU PyPI wheels
       const constraintsPath = path.join(layout.runtimeDir, 'torch-constraints.txt')
-      const suffix = hardware.torchVariant === 'cu121' ? '+cu121' : '+cpu'
-      fs.writeFileSync(
-        constraintsPath,
-        `torch==2.5.1${suffix}\ntorchaudio==2.5.1${suffix}\n`,
-        'utf-8'
-      )
 
-      await runCommandStreaming(
-        layout.uvExe,
-        [
-          'pip',
-          'install',
-          '--python',
-          pythonExe,
-          '-c',
+      if (IS_MAC) {
+        const isMacIntel = hardware.torchVariant === 'mac-x64-cpu'
+        const torchPkgs = isMacIntel
+          ? ['torch==2.2.2', 'torchaudio==2.2.2', 'numpy<2']
+          : ['torch==2.5.1', 'torchaudio==2.5.1']
+
+        detail = hardware.hasMps
+          ? `Instalando PyTorch con aceleración Apple Metal (${hardware.gpuName})...`
+          : 'Instalando PyTorch para Mac Intel (modo CPU)...'
+        overallPercent = 30
+        pushState()
+        log(`Instalando PyTorch (${hardware.torchVariant}) desde PyPI: ${torchPkgs.join(', ')}`)
+
+        await runCommandStreaming(
+          layout.uvExe,
+          ['pip', 'install', '--python', pythonExe, ...torchPkgs],
+          {},
+          (l) => log(l)
+        )
+
+        detail = 'Instalando FastAPI, yt-dlp, Demucs y faster-whisper...'
+        overallPercent = 48
+        pushState()
+        log('Instalando librerías base de Karaoke Studio (protegiendo versión de PyTorch)...')
+
+        const constraintsContent = isMacIntel
+          ? 'torch==2.2.2\ntorchaudio==2.2.2\nnumpy<2\n'
+          : 'torch==2.5.1\ntorchaudio==2.5.1\n'
+        fs.writeFileSync(constraintsPath, constraintsContent, 'utf-8')
+
+        // Intel Mac uses demucs==4.0.1 (pure Python) because demucs 4.1 depends on Rust 'sphn' without x86_64 macOS wheel
+        const macPackages = isMacIntel
+          ? CORE_PACKAGES.map((p) => (p.startsWith('demucs') ? 'demucs==4.0.1' : p))
+          : CORE_PACKAGES
+
+        await runCommandStreaming(
+          layout.uvExe,
+          ['pip', 'install', '--python', pythonExe, '-c', constraintsPath, ...macPackages],
+          {},
+          (l) => log(l)
+        )
+      } else {
+        const torchIndex =
+          hardware.torchVariant === 'cu121'
+            ? 'https://download.pytorch.org/whl/cu121'
+            : 'https://download.pytorch.org/whl/cpu'
+
+        detail = hardware.hasNvidia
+          ? `Instalando PyTorch con aceleración CUDA (${hardware.gpuName})...`
+          : 'Instalando PyTorch (modo CPU)...'
+        overallPercent = 30
+        pushState()
+        log(`Instalando PyTorch (${hardware.torchVariant}) desde ${torchIndex}`)
+
+        await runCommandStreaming(
+          layout.uvExe,
+          [
+            'pip',
+            'install',
+            '--python',
+            pythonExe,
+            'torch==2.5.1',
+            'torchaudio==2.5.1',
+            '--index-url',
+            torchIndex,
+          ],
+          {},
+          (l) => log(l)
+        )
+
+        detail = 'Instalando FastAPI, yt-dlp, Demucs y faster-whisper...'
+        overallPercent = 48
+        pushState()
+        log('Instalando librerías base de Karaoke Studio (protegiendo versión de PyTorch)...')
+
+        // Pin exact PyTorch variant so demucs never overwrites CUDA wheels with CPU PyPI wheels
+        const suffix = hardware.torchVariant === 'cu121' ? '+cu121' : '+cpu'
+        fs.writeFileSync(
           constraintsPath,
-          '--extra-index-url',
-          torchIndex,
-          '--index-strategy',
-          'unsafe-best-match',
-          ...CORE_PACKAGES,
-        ],
-        {},
-        (l) => log(l)
-      )
+          `torch==2.5.1${suffix}\ntorchaudio==2.5.1${suffix}\n`,
+          'utf-8'
+        )
+
+        await runCommandStreaming(
+          layout.uvExe,
+          [
+            'pip',
+            'install',
+            '--python',
+            pythonExe,
+            '-c',
+            constraintsPath,
+            '--extra-index-url',
+            torchIndex,
+            '--index-strategy',
+            'unsafe-best-match',
+            ...CORE_PACKAGES,
+          ],
+          {},
+          (l) => log(l)
+        )
+      }
     } else {
       detail = 'Dependencias locales presentes, revisando FFmpeg...'
       overallPercent = 52
       pushState()
     }
 
-    // Ensure FFmpeg is available
+    // Ensure FFmpeg & FFprobe are available
     let ffmpegPath = findAvailableFfmpeg(layout, backendDir)
     if (!ffmpegPath) {
       detail = 'Descargando FFmpeg con soporte de tono (librubberband)...'
       overallPercent = 54
       pushState()
-      log(`Descargando FFmpeg desde ${FFMPEG_WIN_URL}`)
 
-      const ffZip = path.join(layout.runtimeDir, 'ffmpeg.zip')
-      const ffTmp = path.join(layout.runtimeDir, 'ffmpeg_extract')
-      await downloadFile(FFMPEG_WIN_URL, ffZip, ({ percent }) => {
-        overallPercent = 54 + Math.round(percent * 0.08)
-        detail = `Descargando FFmpeg... ${percent}%`
+      if (bins.ffmpegBundleUrl) {
+        log(`Descargando FFmpeg desde ${bins.ffmpegBundleUrl}`)
+        const ffZip = path.join(layout.runtimeDir, 'ffmpeg.zip')
+        const ffTmp = path.join(layout.runtimeDir, 'ffmpeg_extract')
+        await downloadFile(bins.ffmpegBundleUrl, ffZip, ({ percent }) => {
+          overallPercent = 54 + Math.round(percent * 0.08)
+          detail = `Descargando FFmpeg... ${percent}%`
+          pushState()
+        })
+
+        detail = `Extrayendo ${bins.ffmpegName} y ${bins.ffprobeName}...`
         pushState()
-      })
+        await extractArchive(ffZip, ffTmp, (l) => log(l))
+        const foundFf = findFileRecursive(ffTmp, bins.ffmpegName)
+        const foundProbe = findFileRecursive(ffTmp, bins.ffprobeName)
+        if (!foundFf || !foundProbe) {
+          throw new Error(`No se encontraron ${bins.ffmpegName} y ${bins.ffprobeName} en el paquete descargado`)
+        }
+        fs.copyFileSync(foundFf, layout.ffmpegExe)
+        fs.copyFileSync(foundProbe, layout.ffprobeExe)
+        makeExecutable(layout.ffmpegExe)
+        makeExecutable(layout.ffprobeExe)
+        fs.rmSync(ffTmp, { recursive: true, force: true })
+        fs.rmSync(ffZip, { force: true })
+      } else {
+        // macOS: separate notarized static archives for ffmpeg and ffprobe
+        log(`Descargando FFmpeg para macOS (${hardware.arch})...`)
+        const ffZip = path.join(layout.runtimeDir, 'ffmpeg.zip')
+        const ffTmp = path.join(layout.runtimeDir, 'ffmpeg_extract')
+        await downloadFileWithFallback(bins.ffmpegUrls, ffZip, ({ percent }) => {
+          overallPercent = 54 + Math.round(percent * 0.04)
+          detail = `Descargando FFmpeg... ${percent}%`
+          pushState()
+        })
+        await extractArchive(ffZip, ffTmp, (l) => log(l))
+        const foundFf = findFileRecursive(ffTmp, bins.ffmpegName)
+        if (!foundFf) throw new Error('No se encontró ffmpeg en el archivo descargado')
+        fs.copyFileSync(foundFf, layout.ffmpegExe)
+        makeExecutable(layout.ffmpegExe)
+        fs.rmSync(ffTmp, { recursive: true, force: true })
+        fs.rmSync(ffZip, { force: true })
 
-      detail = 'Extrayendo ffmpeg.exe y ffprobe.exe...'
-      pushState()
-      await extractZip(ffZip, ffTmp, (l) => log(l))
-      const foundFf = findFileRecursive(ffTmp, 'ffmpeg.exe')
-      const foundProbe = findFileRecursive(ffTmp, 'ffprobe.exe')
-      if (!foundFf || !foundProbe) {
-        throw new Error('No se encontraron ffmpeg.exe y ffprobe.exe en el paquete descargado')
+        log(`Descargando FFprobe para macOS (${hardware.arch})...`)
+        const fpZip = path.join(layout.runtimeDir, 'ffprobe.zip')
+        const fpTmp = path.join(layout.runtimeDir, 'ffprobe_extract')
+        await downloadFileWithFallback(bins.ffprobeUrls, fpZip, ({ percent }) => {
+          overallPercent = 58 + Math.round(percent * 0.04)
+          detail = `Descargando FFprobe... ${percent}%`
+          pushState()
+        })
+        await extractArchive(fpZip, fpTmp, (l) => log(l))
+        const foundProbe = findFileRecursive(fpTmp, bins.ffprobeName)
+        if (!foundProbe) throw new Error('No se encontró ffprobe en el archivo descargado')
+        fs.copyFileSync(foundProbe, layout.ffprobeExe)
+        makeExecutable(layout.ffprobeExe)
+        fs.rmSync(fpTmp, { recursive: true, force: true })
+        fs.rmSync(fpZip, { force: true })
       }
-      fs.copyFileSync(foundFf, layout.ffmpegExe)
-      fs.copyFileSync(foundProbe, layout.ffprobeExe)
-      fs.rmSync(ffTmp, { recursive: true, force: true })
-      fs.rmSync(ffZip, { force: true })
+
       ffmpegPath = layout.ffmpegExe
       log(`FFmpeg y FFprobe instalados en ${layout.binDir}`)
     } else {
@@ -527,20 +757,21 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         detail = 'Descargando motor JS para YouTube (Deno)...'
         overallPercent = 62
         pushState()
-        log(`Descargando Deno desde ${DENO_WIN_URL}`)
+        log(`Descargando Deno desde ${bins.denoUrl}`)
 
         const denoZip = path.join(layout.runtimeDir, 'deno.zip')
         const denoTmp = path.join(layout.runtimeDir, 'deno_extract')
-        await downloadFile(DENO_WIN_URL, denoZip, ({ percent }) => {
+        await downloadFile(bins.denoUrl, denoZip, ({ percent }) => {
           overallPercent = 62 + Math.round(percent * 0.03)
           detail = `Descargando motor JS para YouTube (Deno)... ${percent}%`
           pushState()
         })
 
-        await extractZip(denoZip, denoTmp, (l) => log(l))
-        const foundDeno = findFileRecursive(denoTmp, 'deno.exe')
+        await extractArchive(denoZip, denoTmp, (l) => log(l))
+        const foundDeno = findFileRecursive(denoTmp, bins.denoName)
         if (foundDeno) {
           fs.copyFileSync(foundDeno, layout.denoExe)
+          makeExecutable(layout.denoExe)
           log(`Deno instalado en ${layout.denoExe}`)
         }
         fs.rmSync(denoTmp, { recursive: true, force: true })
@@ -567,16 +798,21 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
     const ffDir = path.dirname(ffmpegPath)
     if (!runtimeBinDirs.includes(ffDir)) runtimeBinDirs.unshift(ffDir)
   }
+  const extraUnixPaths = IS_MAC ? ['/opt/homebrew/bin', '/usr/local/bin'] : []
   const mergedPath = [
     ...runtimeBinDirs.filter((d) => fs.existsSync(d)),
     process.env.PATH || '',
-  ].join(path.delimiter)
+    ...extraUnixPaths.filter((d) => fs.existsSync(d)),
+  ]
+    .filter(Boolean)
+    .join(path.delimiter)
 
   const pyEnv = {
     ...process.env,
     PATH: mergedPath,
     PYTHONUTF8: '1',
     HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
+    ...(IS_MAC ? { PYTORCH_ENABLE_MPS_FALLBACK: '1' } : {}),
     KARAOKE_CACHE: layout.cacheDir,
     ...(ffmpegPath !== 'ffmpeg' ? { KARAOKE_FFMPEG: ffmpegPath } : {}),
   }
@@ -634,6 +870,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
       pythonExe,
       ffmpegPath,
       cuda: Boolean(verifyReport?.cuda_available),
+      mps: Boolean(verifyReport?.mps_available),
       gpuName: verifyReport?.gpu_name || hardware.gpuName || null,
       packages: verifyReport?.packages || {},
       verifiedAt: new Date().toISOString(),
@@ -687,8 +924,14 @@ async function updateYtDlp(layout, backendDir, isPackaged) {
 }
 
 function compareSemver(a, b) {
-  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
-  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  const clean = (v) =>
+    String(v || '0.0.0')
+      .replace(/^mac-v/i, '')
+      .replace(/^v/i, '')
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0)
+  const pa = clean(a)
+  const pb = clean(b)
   for (let i = 0; i < 3; i++) {
     if ((pa[i] || 0) > (pb[i] || 0)) return 1
     if ((pa[i] || 0) < (pb[i] || 0)) return -1
@@ -696,9 +939,44 @@ function compareSemver(a, b) {
   return 0
 }
 
+function pickPlatformRelease(releases) {
+  const valid = (Array.isArray(releases) ? releases : []).filter(
+    (r) => r && !r.draft && !r.prerelease
+  )
+
+  if (IS_MAC) {
+    const macRelease = valid.find(
+      (r) =>
+        /^mac-v/i.test(String(r.tag_name || '')) ||
+        (r.assets || []).some((a) => /\.dmg$/i.test(String(a.name || '')))
+    )
+    if (!macRelease) return null
+
+    const assets = macRelease.assets || []
+    const archRegex =
+      process.arch === 'arm64' ? /(arm64|applesilicon).*\.dmg$/i : /(x64|intel).*\.dmg$/i
+    const asset =
+      assets.find((a) => archRegex.test(String(a.name || ''))) ||
+      assets.find((a) => /\.dmg$/i.test(String(a.name || ''))) ||
+      null
+    return { release: macRelease, asset }
+  }
+
+  // Windows: strictly match Windows v* releases with .exe installer (never mac-v*)
+  const winRelease = valid.find(
+    (r) =>
+      !/^mac-v/i.test(String(r.tag_name || '')) &&
+      (r.assets || []).some((a) => /\.exe$/i.test(String(a.name || '')))
+  )
+  if (!winRelease) return null
+  const asset =
+    (winRelease.assets || []).find((a) => /\.exe$/i.test(String(a.name || ''))) || null
+  return { release: winRelease, asset }
+}
+
 function checkForUpdates(currentVersion, repo = 'hizoka69/karaoke-studio') {
   return new Promise((resolve) => {
-    const url = `https://api.github.com/repos/${repo}/releases/latest`
+    const url = `https://api.github.com/repos/${repo}/releases?per_page=20`
     const req = https.get(
       url,
       {
@@ -720,19 +998,24 @@ function checkForUpdates(currentVersion, repo = 'hizoka69/karaoke-studio') {
             return
           }
           try {
-            const release = JSON.parse(body)
+            const releases = JSON.parse(body)
+            const picked = pickPlatformRelease(releases)
+            if (!picked) {
+              resolve({ ok: true, currentVersion, updateAvailable: false, noReleaseYet: true })
+              return
+            }
+            const { release, asset } = picked
             const latestTag = release.tag_name || release.name || currentVersion
-            const latestVersion = String(latestTag).replace(/^v/i, '')
+            const latestVersion = String(latestTag).replace(/^mac-v/i, '').replace(/^v/i, '')
             const updateAvailable = compareSemver(latestVersion, currentVersion) > 0
-            const exeAsset = (release.assets || []).find((a) =>
-              String(a.name || '').toLowerCase().endsWith('.exe')
-            )
             resolve({
               ok: true,
               currentVersion,
               latestVersion,
+              latestTag,
+              platform: process.platform,
               updateAvailable,
-              downloadUrl: exeAsset?.browser_download_url || release.html_url || '',
+              downloadUrl: asset?.browser_download_url || release.html_url || '',
               releaseUrl: release.html_url || `https://github.com/${repo}/releases`,
               releaseNotes: release.body || '',
               publishedAt: release.published_at || '',

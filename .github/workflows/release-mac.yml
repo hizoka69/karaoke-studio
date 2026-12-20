@@ -1,0 +1,83 @@
+name: Build & Release macOS Installers (Apple Silicon + Intel)
+
+on:
+  push:
+    tags:
+      - "mac-v*"
+  workflow_dispatch:
+    inputs:
+      mac_version:
+        description: "macOS version (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Resolve independent macOS version from tag
+        working-directory: frontend
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/mac-v* ]]; then
+            MAC_VER="${GITHUB_REF_NAME#mac-v}"
+          else
+            MAC_VER="${{ inputs.mac_version || '1.0.0' }}"
+          fi
+          echo "MAC_VER=${MAC_VER}" >> "$GITHUB_ENV"
+          npm version "${MAC_VER}" --no-git-tag-version --allow-same-version
+
+      - name: Build macOS Apple Silicon (arm64) DMG
+        working-directory: frontend
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run electron:installer:mac-arm64
+
+      - name: Build macOS Intel (x64) DMG
+        working-directory: frontend
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run electron:installer:mac-x64
+
+      - name: Publish separate macOS GitHub Release (does not overwrite Windows latest)
+        if: startsWith(github.ref, 'refs/tags/mac-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Karaoke Studio macOS v${{ env.MAC_VER }}"
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          body: |
+            ### Karaoke Studio para macOS (v${{ env.MAC_VER }})
+
+            Instaladores oficiales independientes para **todos los Mac**:
+            - **Apple Silicon (M1 / M2 / M3 / M4):** descarga `KaraokeStudio-Mac-arm64-${{ env.MAC_VER }}.dmg` (incluye aceleración GPU Apple Metal MPS para Demucs).
+            - **Mac Intel (x64):** descarga `KaraokeStudio-Mac-x64-${{ env.MAC_VER }}.dmg`.
+
+            ### Primera apertura en macOS (Gatekeeper)
+            Como es un proyecto independiente gratuito sin certificado pago de Apple Developer, después de arrastrar **Karaoke Studio** a **Aplicaciones**, si macOS muestra *"no se puede verificar"* o *"archivo dañado"*, abre **Terminal** una sola vez y ejecuta:
+
+            ```bash
+            xattr -cr "/Applications/Karaoke Studio.app"
+            ```
+
+            Luego abre Karaoke Studio normalmente y el asistente automático instalará Python 3.12 (`uv`), PyTorch, FFmpeg/FFprobe, Deno y los modelos de IA.
+          files: |
+            frontend/dist-electron/KaraokeStudio-Mac-arm64-*.dmg
+            frontend/dist-electron/KaraokeStudio-Mac-x64-*.dmg

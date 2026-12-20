@@ -70,6 +70,7 @@ def main():
         "packages": {},
         "whisper_engine": "none",
         "cuda_available": False,
+        "mps_available": False,
         "gpu_name": None,
         "ffmpeg": None,
         "errors": [],
@@ -125,8 +126,13 @@ def main():
         import torch
 
         report["cuda_available"] = bool(torch.cuda.is_available())
+        report["mps_available"] = bool(
+            getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()
+        )
         if report["cuda_available"]:
             report["gpu_name"] = torch.cuda.get_device_name(0)
+        elif report["mps_available"]:
+            report["gpu_name"] = "Apple Silicon (MPS)"
     except Exception:
         pass
 
