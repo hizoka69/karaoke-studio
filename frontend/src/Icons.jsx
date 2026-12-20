@@ -166,6 +166,19 @@ const ICONS = {
   ),
   "chevron-down": <polyline points="6 9 12 15 18 9" />,
   "chevron-up": <polyline points="18 15 12 9 6 15" />,
+  "chevron-right": <polyline points="9 18 15 12 9 6" />,
+  disc: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  "trending-up": (
+    <>
+      <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+      <polyline points="16 7 22 7 22 13" />
+    </>
+  ),
   "rotate-ccw": (
     <>
       <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
