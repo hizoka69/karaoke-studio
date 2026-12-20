@@ -20,6 +20,23 @@ let backendProcess
 let frontendServer
 let setupInProgress = false
 
+// Preserve existing Karaoke Studio runtime/cache on upgrades so users don't re-download models
+try {
+  const currentUserData = app.getPath('userData')
+  const hasCurrentRuntime = fs.existsSync(path.join(currentUserData, 'runtime'))
+  if (!hasCurrentRuntime) {
+    const appDataRoot = app.getPath('appData')
+    const legacyCandidates = ['karaoke-studio', 'Karaoke Studio']
+    for (const dirName of legacyCandidates) {
+      const candidate = path.join(appDataRoot, dirName)
+      if (candidate !== currentUserData && fs.existsSync(path.join(candidate, 'runtime'))) {
+        app.setPath('userData', candidate)
+        break
+      }
+    }
+  }
+} catch {}
+
 // Single-instance lock: prevents opening duplicate windows & colliding on port 8765
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) {
@@ -280,7 +297,7 @@ function createWindow(showSetup = false) {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: 'Karaoke Studio by Hizoka',
+    title: 'Kantora by Hizoka',
     icon: getWindowIcon(),
     backgroundColor: '#080a0f',
     kiosk: false,
@@ -429,7 +446,7 @@ ipcMain.on('open-tv', (event, songData) => {
     width: target.bounds.width,
     height: target.bounds.height,
     fullscreen: !!externalDisplay,
-    title: 'Karaoke Studio - TV',
+    title: 'Kantora - TV',
     backgroundColor: '#000',
     webPreferences: {
       nodeIntegration: false,

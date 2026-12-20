@@ -965,7 +965,7 @@ export default function Search({
       {/* Tips cuando no hay nada que mostrar */}
       {!artistView && !loading && results.length === 0 && artists.length === 0 && !query.trim() && history.length === 0 && (
         <div className="tips-panel">
-          <h3 className="tips-title">¿Cómo usar Karaoke Studio?</h3>
+          <h3 className="tips-title">¿Cómo usar Kantora?</h3>
           <div className="tips-grid">
             <div className="tip-card">
               <span className="tip-icon"><Icon name="search" size={22} /></span>

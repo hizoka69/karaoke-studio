@@ -3,17 +3,17 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo-white.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/logo-black.svg">
-  <img src="docs/logo-white.svg" width="128" alt="Karaoke Studio logo">
+  <img src="docs/logo-white.svg" width="128" alt="Kantora logo">
 </picture>
 
-# Karaoke Studio
+# Kantora
 
 **Cualquier canción de YouTube, convertida en karaoke profesional con IA local.**
 
 *Sin suscripciones, sin catálogos limitados y sin depender de servidores externos.
 Busca un tema, separa la voz con Demucs, sincroniza o transcribe la letra palabra por palabra y canta a 60 FPS en tu PC o TV.*
 
-[![Descargar para Windows](https://img.shields.io/badge/Descargar-KaraokeStudio_Setup.exe-0891b2?style=for-the-badge)](https://github.com/hizoka69/karaoke-studio/releases/latest)
+[![Descargar para Windows](https://img.shields.io/badge/Descargar-Kantora_Setup.exe-0891b2?style=for-the-badge)](https://github.com/hizoka69/karaoke-studio/releases/latest)
 
 ![Última versión](https://img.shields.io/github/v/release/hizoka69/karaoke-studio?color=06b6d4&label=versi%C3%B3n)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
@@ -27,7 +27,7 @@ Busca un tema, separa la voz con Demucs, sincroniza o transcribe la letra palabr
 ---
 
 <p align="center">
-  <img src="docs/screenshot.jpg" alt="Karaoke Studio reproduciendo una canción con letra sincronizada" width="900">
+  <img src="docs/screenshot.jpg" alt="Kantora reproduciendo una canción con letra sincronizada" width="900">
   <br><sub>Reproductor con separación de voces, Voz Guía, cambio de tono y letras sincronizadas a 60 FPS.</sub>
 </p>
 
@@ -42,7 +42,7 @@ Canciones nuevas o indie        <- sin archivo LRC sincronizado ni versión inst
 Proyectos de IA en GitHub       <- instaladores de 4 GB, Python roto, CUDA manual y FFmpeg aparte
 ```
 
-**Karaoke Studio** junta todo en una sola aplicación de escritorio para Windows, con un instalador liviano (~70 MB) que configura el motor de IA automáticamente la primera vez que lo abres.
+**Kantora** junta todo en una sola aplicación de escritorio para Windows y macOS, con un instalador liviano (~70 MB) que configura el motor de IA automáticamente la primera vez que lo abres.
 
 ## Qué hace
 
@@ -60,7 +60,7 @@ Proyectos de IA en GitHub       <- instaladores de 4 GB, Python roto, CUDA manua
 
 ## Cómo funciona por dentro
 
-Karaoke Studio corre 100% en tu máquina con una arquitectura separada en **Electron + React** (interfaz) y **FastAPI** (motor de audio e IA local en `127.0.0.1:8765`):
+Kantora corre 100% en tu máquina con una arquitectura separada en **Electron + React** (interfaz) y **FastAPI** (motor de audio e IA local en `127.0.0.1:8765`):
 
 ```mermaid
 flowchart LR
@@ -84,7 +84,7 @@ flowchart LR
 ## Configuración automatizada (sin saber programar)
 
 > [!IMPORTANT]
-> El instalador `KaraokeStudio-Setup.exe` pesa alrededor de **70 MB** porque no empaqueta gigabytes innecesarios. En el **primer inicio**, el asistente automático prepara todo de forma aislada dentro de `%APPDATA%\Karaoke Studio\runtime` sin tocar el Python ni el sistema del usuario.
+> El instalador `Kantora-Setup.exe` pesa alrededor de **70 MB** porque no empaqueta gigabytes innecesarios. En el **primer inicio**, el asistente automático prepara todo de forma aislada dentro de `%APPDATA%\kantora\runtime` sin tocar el Python ni el sistema del usuario.
 
 | Paso | Qué instala automáticamente | Detalle |
 |---|---|---|
@@ -97,8 +97,8 @@ flowchart LR
 
 ### Opción A: instalador para Windows (recomendado)
 
-1. Descarga el último **`KaraokeStudio-Setup-*.exe`** desde la página de [Releases](https://github.com/hizoka69/karaoke-studio/releases/latest).
-2. Ejecuta el instalador y abre **Karaoke Studio**.
+1. Descarga el último **`Kantora-Setup-*.exe`** desde la página de [Releases](https://github.com/hizoka69/karaoke-studio/releases/latest).
+2. Ejecuta el instalador y abre **Kantora**.
 3. Espera a que el asistente automático complete los 4 pasos en el primer inicio (solo ocurre una vez).
 
 > [!NOTE]
@@ -141,7 +141,7 @@ cd frontend
 npm run electron:installer
 ```
 
-Genera `frontend/dist-electron/KaraokeStudio-Setup-<versión>.exe` listo para distribuir. Cada push de un tag `v*` también compila y publica el Release automáticamente mediante [.github/workflows/release.yml](.github/workflows/release.yml).
+Genera `frontend/dist-electron/Kantora-Setup-<versión>.exe` listo para distribuir. Cada push de un tag `v*` también compila y publica el Release automáticamente mediante [.github/workflows/release.yml](.github/workflows/release.yml).
 
 > [!TIP]
 > Para previsualizar o probar el asistente de primera instalación sin borrar tu entorno local, ejecuta `npm run electron:setup-preview` dentro de `frontend/`.
@@ -207,7 +207,7 @@ No es obligatoria. Si tienes GPU NVIDIA, el instalador configura automáticament
 <details>
 <summary><b>¿Cuánto pesa realmente en disco después de la primera configuración?</b></summary>
 
-El instalador inicial pesa ~70 MB. Al abrirlo por primera vez, el entorno de IA local ocupa entre ~2.5 GB (modo CPU) y ~4.5 GB (modo NVIDIA CUDA) dentro de `%APPDATA%\Karaoke Studio\runtime`, incluyendo Python 3.12, PyTorch, FFmpeg, Deno y los modelos de Demucs y faster-whisper.
+El instalador inicial pesa ~70 MB. Al abrirlo por primera vez, el entorno de IA local ocupa entre ~2.5 GB (modo CPU) y ~4.5 GB (modo NVIDIA CUDA) dentro de `%APPDATA%\kantora\runtime`, incluyendo Python 3.12, PyTorch, FFmpeg, Deno y los modelos de Demucs y faster-whisper.
 </details>
 
 <details>

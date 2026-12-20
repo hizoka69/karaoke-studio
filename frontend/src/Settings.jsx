@@ -487,8 +487,8 @@ export default function Settings({ onClose, onSettingsChange }) {
           <div className="settings-section">
             <h3 className="settings-section-title">Créditos</h3>
             <div className="credits-box">
-              <img src="./logo.svg" alt="Karaoke Studio" className="credits-logo-img" />
-              <h2 className="credits-appname">Karaoke Studio</h2>
+              <img src="./logo.svg" alt="Kantora" className="credits-logo-img" />
+              <h2 className="credits-appname">Kantora</h2>
               <p className="credits-tagline">by Hizoka · v{appVersion}</p>
               <div className="credits-divider" />
               <p className="credits-author">Diseñado y desarrollado por</p>

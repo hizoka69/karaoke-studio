@@ -1,7 +1,7 @@
 {
-  "name": "karaoke-studio",
+  "name": "kantora",
   "version": "1.0.2",
-  "description": "Karaoke Studio by Hizoka",
+  "description": "Kantora by Hizoka",
   "author": "Hizoka",
   "private": true,
   "main": "electron.js",
@@ -27,8 +27,8 @@
     "electron-builder": "^24.13.0"
   },
   "build": {
-    "appId": "com.hizoka.karaokestudio",
-    "productName": "Karaoke Studio",
+    "appId": "com.hizoka.kantora",
+    "productName": "Kantora",
     "icon": "public/icon.ico",
     "compression": "maximum",
     "directories": {
@@ -62,8 +62,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "KaraokeStudio-Setup-${version}.exe",
-      "uninstallDisplayName": "Karaoke Studio"
+      "artifactName": "Kantora-Setup-${version}.exe",
+      "uninstallDisplayName": "Kantora"
     },
     "mac": {
       "icon": "public/icon.png",
@@ -80,10 +80,10 @@
           ]
         }
       ],
-      "artifactName": "KaraokeStudio-Mac-${arch}-${version}.dmg"
+      "artifactName": "Kantora-Mac-${arch}-${version}.dmg"
     },
     "dmg": {
-      "title": "Karaoke Studio ${version}",
+      "title": "Kantora ${version}",
       "icon": "public/icon.png",
       "contents": [
         {

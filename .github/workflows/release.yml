@@ -40,4 +40,4 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            frontend/dist-electron/KaraokeStudio-Setup-*.exe
+            frontend/dist-electron/Kantora-Setup-*.exe

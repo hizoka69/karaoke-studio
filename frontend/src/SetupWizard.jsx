@@ -69,7 +69,7 @@ export default function SetupWizard() {
       setRunning(false);
       setCompleted(true);
       setOverallPercent(100);
-      setDetail("¡Todo listo! Abriendo Karaoke Studio...");
+      setDetail("¡Todo listo! Abriendo Kantora...");
       setTimeout(() => {
         window.electronAPI?.finishSetupAndLaunch?.();
       }, 1200);
@@ -121,10 +121,10 @@ export default function SetupWizard() {
       <div className="setup-wrapper">
         <div className="setup-header">
           <div className="setup-brand">
-            <img src="./logo.svg" alt="Karaoke Studio" className="setup-brand-svg" />
-            <span className="setup-brand-name">KARAOKE STUDIO</span>
+            <img src="./logo.svg" alt="Kantora" className="setup-brand-svg" />
+            <span className="setup-brand-name">KANTORA</span>
           </div>
-          <h1 className="setup-title">Te damos la bienvenida a Karaoke Studio</h1>
+          <h1 className="setup-title">Te damos la bienvenida a Kantora</h1>
           <p className="setup-subtitle">
             Prepararemos todo lo que necesitas para empezar a cantar con IA. La configuración es automática.
           </p>
@@ -233,7 +233,7 @@ export default function SetupWizard() {
 
           {!errorMsg && !completed && (
             <p className="setup-footnote">
-              Mantén Karaoke Studio abierto. Esto puede tardar unos minutos, según tu conexión y tu equipo.
+              Mantén Kantora abierto. Esto puede tardar unos minutos, según tu conexión y tu equipo.
             </p>
           )}
         </div>

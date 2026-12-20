@@ -26,7 +26,7 @@ export default function TVDisplay() {
   }, [state?.nextSong?.video_id]);
 
   const { activeLine, activeWord = -1, lines, song, singerName, nextSong, venueName } = state || {};
-  const watermarkText = venueName?.trim() || "KARAOKE STUDIO BY HIZOKA";
+  const watermarkText = venueName?.trim() || "KANTORA BY HIZOKA";
 
   const getVisibleLines = () => {
     if (!lines?.length) return [];
@@ -62,8 +62,8 @@ export default function TVDisplay() {
       <div className="tv-stage">
         <div className="tv-waiting">
           <div className="tv-logo">
-            <img src="./logo.svg" alt="Karaoke Studio" className="tv-logo-svg" />
-            <h1>{venueName?.trim() || "KARAOKE STUDIO"}</h1>
+            <img src="./logo.svg" alt="Kantora" className="tv-logo-svg" />
+            <h1>{venueName?.trim() || "KANTORA"}</h1>
             <p>BY HIZOKA</p>
           </div>
           <p className="tv-waiting-text">Esperando canción...</p>

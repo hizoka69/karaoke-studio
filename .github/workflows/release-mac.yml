@@ -60,24 +60,24 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/mac-v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "Karaoke Studio macOS v${{ env.MAC_VER }}"
+          name: "Kantora macOS v${{ env.MAC_VER }}"
           make_latest: "false"
           fail_on_unmatched_files: true
           body: |
-            ### Karaoke Studio para macOS (v${{ env.MAC_VER }})
+            ### Kantora para macOS (v${{ env.MAC_VER }})
 
             Instaladores oficiales independientes para **todos los Mac**:
-            - **Apple Silicon (M1 / M2 / M3 / M4):** descarga `KaraokeStudio-Mac-arm64-${{ env.MAC_VER }}.dmg` (incluye aceleración GPU Apple Metal MPS para Demucs).
-            - **Mac Intel (x64):** descarga `KaraokeStudio-Mac-x64-${{ env.MAC_VER }}.dmg`.
+            - **Apple Silicon (M1 / M2 / M3 / M4):** descarga `Kantora-Mac-arm64-${{ env.MAC_VER }}.dmg` (incluye aceleración GPU Apple Metal MPS para Demucs).
+            - **Mac Intel (x64):** descarga `Kantora-Mac-x64-${{ env.MAC_VER }}.dmg`.
 
             ### Primera apertura en macOS (Gatekeeper)
-            Como es un proyecto independiente gratuito sin certificado pago de Apple Developer, después de arrastrar **Karaoke Studio** a **Aplicaciones**, si macOS muestra *"no se puede verificar"* o *"archivo dañado"*, abre **Terminal** una sola vez y ejecuta:
+            Como es un proyecto independiente gratuito sin certificado pago de Apple Developer, después de arrastrar **Kantora** a **Aplicaciones**, si macOS muestra *"no se puede verificar"* o *"archivo dañado"*, abre **Terminal** una sola vez y ejecuta:
 
             ```bash
-            xattr -cr "/Applications/Karaoke Studio.app"
+            xattr -cr "/Applications/Kantora.app"
             ```
 
-            Luego abre Karaoke Studio normalmente y el asistente automático instalará Python 3.12 (`uv`), PyTorch, FFmpeg/FFprobe, Deno y los modelos de IA.
+            Luego abre Kantora normalmente y el asistente automático instalará Python 3.12 (`uv`), PyTorch, FFmpeg/FFprobe, Deno y los modelos de IA.
           files: |
-            frontend/dist-electron/KaraokeStudio-Mac-arm64-*.dmg
-            frontend/dist-electron/KaraokeStudio-Mac-x64-*.dmg
+            frontend/dist-electron/Kantora-Mac-arm64-*.dmg
+            frontend/dist-electron/Kantora-Mac-x64-*.dmg
