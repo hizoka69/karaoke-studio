@@ -509,9 +509,9 @@ export default function App() {
       <div className="scanlines" />
       <header className="app-header">
         <div className="logo" onClick={() => setView("search")} style={{ cursor: "pointer" }}>
-          <img src="./logo.svg" alt="Karaoke Studio" className="logo-brand-svg" />
-          <span className="logo-text">KARAOKE</span>
-          <span className="logo-sub">STUDIO BY HIZOKA</span>
+          <img src="./logo.svg" alt="Kantora" className="logo-brand-svg" />
+          <span className="logo-text">KANTORA</span>
+          <span className="logo-sub">BY HIZOKA</span>
         </div>
         <div className="header-right">
           <button className="exit-btn" onClick={() => setExitState("confirm")}>

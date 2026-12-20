@@ -273,7 +273,7 @@ function downloadFile(url, destPath, onProgress, redirectsLeft = 6) {
 
     const req = client.get(
       url,
-      { headers: { 'User-Agent': 'KaraokeStudio-Setup/1.0' } },
+      { headers: { 'User-Agent': 'Kantora-Setup/1.0' } },
       (res) => {
         if (
           res.statusCode >= 300 &&
@@ -594,7 +594,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         detail = 'Instalando FastAPI, yt-dlp, Demucs y faster-whisper...'
         overallPercent = 48
         pushState()
-        log('Instalando librerías base de Karaoke Studio (protegiendo versión de PyTorch)...')
+        log('Instalando librerías base de Kantora (protegiendo versión de PyTorch)...')
 
         const constraintsContent = isMacIntel
           ? 'torch==2.2.2\ntorchaudio==2.2.2\nnumpy<2\n'
@@ -644,7 +644,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         detail = 'Instalando FastAPI, yt-dlp, Demucs y faster-whisper...'
         overallPercent = 48
         pushState()
-        log('Instalando librerías base de Karaoke Studio (protegiendo versión de PyTorch)...')
+        log('Instalando librerías base de Kantora (protegiendo versión de PyTorch)...')
 
         // Pin exact PyTorch variant so demucs never overwrites CUDA wheels with CPU PyPI wheels
         const suffix = hardware.torchVariant === 'cu121' ? '+cu121' : '+cpu'
@@ -877,7 +877,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
     }
     fs.writeFileSync(layout.stateFile, JSON.stringify(savedState, null, 2), 'utf-8')
 
-    detail = '¡Instalación verificada! Iniciando Karaoke Studio...'
+    detail = '¡Instalación verificada! Iniciando Kantora...'
     overallPercent = 100
     setStepStatus(3, 'done')
     log('Configuración completada correctamente.')
@@ -981,7 +981,7 @@ function checkForUpdates(currentVersion, repo = 'hizoka69/karaoke-studio') {
       url,
       {
         headers: {
-          'User-Agent': `KaraokeStudio/${currentVersion}`,
+          'User-Agent': `Kantora/${currentVersion}`,
           Accept: 'application/vnd.github+json',
         },
       },

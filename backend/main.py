@@ -22,7 +22,7 @@ from transcriber import get_active_engine, transcribe_audio
 from pitcher import shift_pitch
 
 # ─── App setup ───────────────────────────────────────────
-app = FastAPI(title="Karaoke App API")
+app = FastAPI(title="Kantora API")
 
 app.add_middleware(
     CORSMiddleware,

@@ -1,4 +1,4 @@
-"""Verify Karaoke Studio Python runtime, AI libraries, GPU/CUDA, and FFmpeg support."""
+"""Verify Kantora Python runtime, AI libraries, GPU/CUDA/MPS, and FFmpeg support."""
 import json
 import os
 import subprocess
