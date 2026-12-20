@@ -2260,6 +2260,25 @@ body {
   opacity: 0.55;
   cursor: not-allowed;
 }
+.badge-action-btn-subtle {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-mid);
+  border-color: var(--border);
+}
+.badge-action-btn-subtle:hover:not(:disabled) {
+  background: rgba(0, 212, 255, 0.14);
+  border-color: rgba(0, 212, 255, 0.45);
+  color: var(--text);
+}
+.badge-action-btn-error {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.badge-action-btn-error:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fff;
+}
 
 /* ─── Lyrics Offset Controls ─────────────────── */
 .offset-controls {

@@ -193,11 +193,14 @@ def transcribe_song(data: dict, background_tasks: BackgroundTasks):
     language = data.get("language") or saved_settings.get("whisperLanguage", "auto")
 
     cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
+    want_aligned = bool(plain_lyrics and str(plain_lyrics).strip())
     if not force and os.path.exists(cache_file):
         with open(cache_file, "r", encoding="utf-8") as f:
             cached = json.load(f)
-        # Re-run if official plain_lyrics were provided and cache wasn't aligned yet
-        if not plain_lyrics or cached.get("source") == "aligned":
+        # Return cached result only if it matches requested mode (aligned vs pure whisper)
+        if want_aligned and cached.get("source") == "aligned":
+            return {"status": "done", **cached}
+        if not want_aligned and cached.get("source") == "whisper":
             return {"status": "done", **cached}
 
     existing = transcription_status.get(video_id)
@@ -210,8 +213,8 @@ def transcribe_song(data: dict, background_tasks: BackgroundTasks):
         video_id,
         model_name,
         language,
-        plain_lyrics,
-        force or bool(plain_lyrics),
+        plain_lyrics if want_aligned else None,
+        force or want_aligned or os.path.exists(cache_file),
     )
     return {"status": "processing"}
 
@@ -219,7 +222,7 @@ def transcribe_song(data: dict, background_tasks: BackgroundTasks):
 @app.get("/transcribe/status/{video_id}")
 def transcription_status_check(video_id: str):
     existing = transcription_status.get(video_id)
-    if existing and existing.get("status") == "processing":
+    if existing and existing.get("status") in ("processing", "error"):
         return existing
     cache_file = os.path.join(LYRICS_CACHE_DIR, f"whisper_{video_id}.json")
     if os.path.exists(cache_file):

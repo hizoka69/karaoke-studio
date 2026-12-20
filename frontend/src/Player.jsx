@@ -21,6 +21,7 @@ export default function Player({
   const [karaokeFile, setKaraokeFile] = useState(null);
   const [vocalsFile, setVocalsFile] = useState(null);
   const [transcribeStatus, setTranscribeStatus] = useState("idle");
+  const [savedLrcLyrics, setSavedLrcLyrics] = useState(null);
   const [semitones, setSemitones] = useState(0);
   const [pitchLoading, setPitchLoading] = useState(false);
 
@@ -231,6 +232,7 @@ export default function Player({
     setKaraokeFile(null);
     setVocalsFile(null);
     setTranscribeStatus("idle");
+    setSavedLrcLyrics(null);
     setSemitones(0);
     setPitchLoading(false);
     onFullscreenChange?.(false);
@@ -295,6 +297,13 @@ export default function Player({
     }
     onKaraokeReadyConsumed?.();
   }, [karaokeReady, song?.video_id]);
+
+  // Remember original LRCLIB synced lyrics so the user can toggle back after trying AI
+  useEffect(() => {
+    if (lyrics?.synced && lyrics?.source !== "whisper" && lyrics?.source !== "aligned") {
+      setSavedLrcLyrics(lyrics);
+    }
+  }, [lyrics]);
 
   useEffect(() => {
     if (lyricsRef.current && !fullscreen && activeLine >= 0) {
@@ -444,7 +453,21 @@ export default function Player({
 
   if (!song) return null;
   const lyricsEmpty = !lyricsLoading && lyrics !== null && (!lyrics.lines || lyrics.lines.length === 0);
+  const isLrcSynced = Boolean(
+    lyrics?.synced && lyrics?.source !== "whisper" && lyrics?.source !== "aligned"
+  );
+  const officialText =
+    lyrics?.plain_text?.trim() ||
+    (lyrics?.lines || []).map((l) => l.text).filter(Boolean).join("\n") ||
+    null;
   const canUpgradePlainLyrics = lyrics?.found && !lyrics?.synced && transcribeStatus !== "processing";
+  const canUpgradeSyncedLyrics = isLrcSynced && transcribeStatus !== "processing";
+  const canSwitchAlignedToWhisper =
+    lyrics?.source === "aligned" && transcribeStatus !== "processing";
+  const canRestoreLrcLyrics =
+    Boolean(savedLrcLyrics) &&
+    (lyrics?.source === "whisper" || lyrics?.source === "aligned") &&
+    transcribeStatus !== "processing";
   const canImproveWhisperFromVocals =
     lyrics?.source === "whisper" &&
     lyrics?.audio_source !== "vocals" &&
@@ -477,7 +500,7 @@ export default function Player({
                     <Icon name="bot" size={12} /> IA {lyrics?.model ? `(${lyrics.model}${lyrics?.audio_source === "vocals" ? " · voz aislada" : ""})` : lyrics?.audio_source === "vocals" ? "(voz aislada)" : ""}
                   </span>
                 )}
-                {lyrics?.synced && lyrics?.source !== "whisper" && lyrics?.source !== "aligned" && (
+                {isLrcSynced && (
                   <span className="badge badge-sync">
                     <Icon name="music" size={12} /> Letra sincronizada
                   </span>
@@ -488,22 +511,79 @@ export default function Player({
                   </span>
                 )}
                 {lyrics && !lyrics.found && <span className="badge badge-none">Sin letra</span>}
+                {canUpgradeSyncedLyrics && (
+                  <>
+                    <button
+                      className="badge-action-btn"
+                      title="Transcribir directamente el audio con faster-whisper palabra por palabra"
+                      onClick={() => handleTranscribe(false, null)}
+                    >
+                      <Icon name="bot" size={12} /> Transcribir con IA
+                    </button>
+                    {officialText && (
+                      <button
+                        className="badge-action-btn badge-action-btn-subtle"
+                        title="Mantener el texto oficial y agregar tiempos palabra por palabra con IA"
+                        onClick={() => handleTranscribe(false, officialText)}
+                      >
+                        <Icon name="sparkles" size={12} /> Alinear palabra por palabra
+                      </button>
+                    )}
+                  </>
+                )}
                 {canUpgradePlainLyrics && (
+                  <>
+                    <button
+                      className="badge-action-btn"
+                      onClick={() => handleTranscribe(false, officialText)}
+                    >
+                      <Icon name="sparkles" size={12} /> Alinear letra oficial con IA
+                    </button>
+                    <button
+                      className="badge-action-btn badge-action-btn-subtle"
+                      onClick={() => handleTranscribe(false, null)}
+                    >
+                      <Icon name="bot" size={12} /> Transcribir con IA
+                    </button>
+                  </>
+                )}
+                {canSwitchAlignedToWhisper && (
                   <button
-                    className="badge-action-btn"
-                    onClick={() => handleTranscribe(true, lyrics?.plain_text || null)}
+                    className="badge-action-btn badge-action-btn-subtle"
+                    title="Reemplazar por transcripción directa de faster-whisper"
+                    onClick={() => handleTranscribe(false, null)}
                   >
-                    <Icon name="sparkles" size={12} /> Alinear letra oficial con IA
+                    <Icon name="bot" size={12} /> Transcribir con IA
                   </button>
                 )}
                 {canImproveWhisperFromVocals && (
-                  <button className="badge-action-btn" onClick={() => handleTranscribe(true)}>
+                  <button className="badge-action-btn" onClick={() => handleTranscribe(true, null)}>
                     <Icon name="refresh" size={12} /> Mejorar con voz aislada
+                  </button>
+                )}
+                {canRestoreLrcLyrics && (
+                  <button
+                    className="badge-action-btn badge-action-btn-subtle"
+                    title="Volver a la letra sincronizada original de LRCLIB"
+                    onClick={() => {
+                      setTranscribeStatus("idle");
+                      onLyricsChange(savedLrcLyrics);
+                    }}
+                  >
+                    <Icon name="refresh" size={12} /> Volver a original
+                  </button>
+                )}
+                {transcribeStatus === "error" && !lyricsEmpty && (
+                  <button
+                    className="badge-action-btn badge-action-btn-error"
+                    onClick={() => handleTranscribe(true, null)}
+                  >
+                    <Icon name="alert" size={12} /> Error IA · Reintentar
                   </button>
                 )}
                 {transcribeStatus === "processing" && !lyricsEmpty && (
                   <span className="badge badge-whisper">
-                    <Icon name="loader" size={12} spin /> Sincronizando con IA...
+                    <Icon name="loader" size={12} spin /> Transcribiendo con IA...
                   </span>
                 )}
               </div>
