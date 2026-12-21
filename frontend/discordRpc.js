@@ -284,7 +284,6 @@ class KantoraDiscordRPC {
     return {
       ...base,
       details: 'Buscando qué cantar',
-      state: 'Karaoke con IA 100% local',
       timestamps: { start: this.sessionStartSec },
     }
   }
