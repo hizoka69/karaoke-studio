@@ -9,7 +9,7 @@
       <path d="M 336 212 C 324 178, 288 176, 273 216 C 292 198, 316 198, 336 212 Z" fill="white" />
       <path d="M 134 316 L 182 344" fill="none" stroke="black" stroke-width="18" stroke-linecap="round" />
       <path d="M 216 348 L 256 412 L 296 348" fill="none" stroke="black" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
-      <path d="M 102 426 L 115 426 L 119 420 L 123 434 L 128 412 L 133 442 L 137 423 L 152 424 L 141 436 L 155 437 M 158 424 L 172 425 L 161 437 L 174 438 L 178 429 L 181 436 L 185 433 L 198 434" fill="none" stroke="black" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 102 428 L 111 428 L 117 417 L 113 439 C 115 430, 122 428, 130 428 L 134 417 L 130 439 C 133 434, 137 426, 141 425 L 154 425 L 142 438 L 156 438 C 159 435, 161 426, 164 425 L 177 425 L 165 438 L 179 438 L 183 433 L 187 437 L 199 435" fill="none" stroke="black" stroke-width="4.1" stroke-linecap="round" stroke-linejoin="round" />
       <g transform="translate(360, 282) rotate(-27)">
         <path d="M -36 40 L 36 40 L 28 172 Q 26 190, 0 190 Q -26 190, -28 172 Z" fill="black" />
         <path d="M -27 46 L 27 46 L 20 164 Q 19 178, 0 178 Q -19 178, -20 164 Z" fill="white" />
