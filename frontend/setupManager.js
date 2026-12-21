@@ -100,27 +100,42 @@ function getRuntimeLayout(userDataDir, backendDir, isPackaged) {
   }
 }
 
+function ffmpegHasRubberband(ffmpegCmd) {
+  try {
+    const out = execFileSync(ffmpegCmd, ['-hide_banner', '-filters'], {
+      encoding: 'utf-8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 5000,
+    })
+    return typeof out === 'string' && out.includes('rubberband')
+  } catch {
+    return false
+  }
+}
+
 function findAvailableFfmpeg(layout, backendDir) {
   if (fs.existsSync(layout.ffmpegExe) && fs.existsSync(layout.ffprobeExe)) {
     return layout.ffmpegExe
   }
   const localFf = path.join(backendDir, IS_WIN ? 'ffmpeg.exe' : 'ffmpeg')
-  if (fs.existsSync(localFf)) {
+  const localFp = path.join(backendDir, IS_WIN ? 'ffprobe.exe' : 'ffprobe')
+  if (fs.existsSync(localFf) && fs.existsSync(localFp) && ffmpegHasRubberband(localFf)) {
     return localFf
   }
   const extraPaths = IS_MAC ? ['/opt/homebrew/bin', '/usr/local/bin'] : []
   for (const dir of extraPaths) {
     const ff = path.join(dir, 'ffmpeg')
     const fp = path.join(dir, 'ffprobe')
-    if (fs.existsSync(ff) && fs.existsSync(fp)) return ff
+    if (fs.existsSync(ff) && fs.existsSync(fp) && ffmpegHasRubberband(ff)) return ff
   }
   try {
-    execFileSync('ffmpeg', ['-version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
     execFileSync('ffprobe', ['-version'], { windowsHide: true, stdio: 'ignore', timeout: 3000 })
-    return 'ffmpeg'
+    if (ffmpegHasRubberband('ffmpeg')) return 'ffmpeg'
   } catch {
     return null
   }
+  return null
 }
 
 function hasDenoRuntime(layout) {
