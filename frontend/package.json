@@ -1,6 +1,6 @@
 {
   "name": "kantora",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Kantora by Hizoka",
   "author": "Hizoka",
   "private": true,
@@ -59,10 +59,13 @@
       "legalTrademarks": "Hizoka"
     },
     "nsis": {
+      "guid": "a7f3c8e2-91b4-4d6e-8f2a-3c5e7b9d1a04",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
       "installerIcon": "public/icon.ico",
       "uninstallerIcon": "public/icon.ico",
       "installerHeaderIcon": "public/icon.ico",
