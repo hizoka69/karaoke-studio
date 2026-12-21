@@ -39,6 +39,7 @@ DEFAULT_SETTINGS = {
     "countdownSeconds": 10,
     "whisperModel": "medium",
     "whisperLanguage": "auto",
+    "discordRpc": True,
 }
 
 separation_status = {}

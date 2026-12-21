@@ -10,6 +10,7 @@ const DEFAULTS = {
   countdownSeconds: 10,
   whisperModel: "medium",
   whisperLanguage: "auto",
+  discordRpc: true,
 };
 
 const WHISPER_MODELS = {
@@ -385,6 +386,29 @@ export default function Settings({ onClose, onSettingsChange }) {
                   <div><strong>Python / PyTorch:</strong> {systemInfo.python} · {systemInfo.torch}</div>
                   <div><strong>YouTube (yt-dlp):</strong> {systemInfo.yt_dlp}</div>
                 </div>
+              </div>
+            )}
+
+            {isElectron && (
+              <div className="settings-item">
+                <label className="settings-label">Discord Rich Presence</label>
+                <div className="option-row">
+                  <button
+                    className={`option-btn ${settings.discordRpc !== false ? "active" : ""}`}
+                    onClick={() => update("discordRpc", true)}
+                  >
+                    <Icon name="check" size={14} /> Activado
+                  </button>
+                  <button
+                    className={`option-btn ${settings.discordRpc === false ? "active" : ""}`}
+                    onClick={() => update("discordRpc", false)}
+                  >
+                    <Icon name="x" size={14} /> Desactivado
+                  </button>
+                </div>
+                <p className="settings-hint">
+                  Muestra Kantora y la canción que estás cantando en tu perfil de Discord.
+                </p>
               </div>
             )}
 

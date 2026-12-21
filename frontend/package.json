@@ -44,6 +44,7 @@
     "files": [
       "dist/**/*",
       "electron.js",
+      "discordRpc.js",
       "setupManager.js",
       "preload.js",
       "package.json"

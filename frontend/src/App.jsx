@@ -208,6 +208,40 @@ export default function App() {
     };
   }, [playing, vocalGuideVolume]);
 
+  // Sync Discord Rich Presence enable flag
+  useEffect(() => {
+    if (isTV) return;
+    window.electronAPI?.setDiscordEnabled?.(settings.discordRpc !== false);
+  }, [isTV, settings.discordRpc]);
+
+  // Sync live song / idle status to Discord Rich Presence
+  useEffect(() => {
+    if (isSetup || isTV || settings.discordRpc === false) return;
+    if (!currentSong) {
+      window.electronAPI?.updateDiscordPresence?.(null);
+      return;
+    }
+    const isKaraoke =
+      Boolean(audioRef.current?.src?.includes("_karaoke")) ||
+      karaokeReady?.video_id === currentSong.video_id;
+    window.electronAPI?.updateDiscordPresence?.({
+      title: currentSong.parsed_title || currentSong.title || "",
+      artist: currentSong.parsed_artist || currentSong.channel || "",
+      playing,
+      isKaraoke,
+      duration: duration || currentSong.duration || 0,
+      currentTime: audioRef.current?.currentTime || 0,
+    });
+  }, [
+    isSetup,
+    isTV,
+    settings.discordRpc,
+    currentSong?.video_id,
+    playing,
+    duration,
+    karaokeReady?.video_id,
+  ]);
+
   // Keep vocal guide playback & volume locked to main audio
   useEffect(() => {
     const vocals = vocalsAudioRef.current;

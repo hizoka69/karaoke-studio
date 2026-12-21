@@ -14,11 +14,14 @@ const {
   checkForUpdates,
 } = require('./setupManager')
 
+const { KantoraDiscordRPC } = require('./discordRpc')
+
 let mainWindow
 let tvWindow
 let backendProcess
 let frontendServer
 let setupInProgress = false
+const discordRpc = new KantoraDiscordRPC()
 
 // Preserve existing Karaoke Studio runtime/cache on upgrades so users don't re-download models
 try {
@@ -503,7 +506,16 @@ ipcMain.on('set-window-mode', (event, mode) => {
   }
 })
 
+ipcMain.on('discord-update-presence', (event, payload) => {
+  discordRpc.updatePresence(payload)
+})
+
+ipcMain.on('discord-set-enabled', (event, enabled) => {
+  discordRpc.setEnabled(Boolean(enabled))
+})
+
 ipcMain.on('quit-app', () => {
+  discordRpc.destroy()
   stopBackend()
   if (frontendServer) {
     try { frontendServer.close() } catch {}
@@ -528,6 +540,7 @@ if (gotSingleInstanceLock) {
     setupSession()
     killOldBackend()
     startFrontendServer()
+    discordRpc.start()
 
     const { backendDir } = getPaths()
     const layout = getLayout()
@@ -545,6 +558,7 @@ if (gotSingleInstanceLock) {
 }
 
 app.on('before-quit', () => {
+  discordRpc.destroy()
   stopBackend()
   if (frontendServer) {
     try { frontendServer.close() } catch {}

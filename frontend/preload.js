@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onSyncState: (callback) => subscribe('sync-state', callback),
   isTV: () => new URLSearchParams(window.location.search).get('tv') === '1',
 
+  // Discord Rich Presence
+  updateDiscordPresence: (payload) => ipcRenderer.send('discord-update-presence', payload),
+  setDiscordEnabled: (enabled) => ipcRenderer.send('discord-set-enabled', enabled),
+
   // App metadata & GitHub Releases updater
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
