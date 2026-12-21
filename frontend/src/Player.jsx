@@ -21,6 +21,7 @@ export default function Player({
   const [karaokeFile, setKaraokeFile] = useState(null);
   const [vocalsFile, setVocalsFile] = useState(null);
   const [transcribeStatus, setTranscribeStatus] = useState("idle");
+  const [transcribeError, setTranscribeError] = useState(null);
   const [savedLrcLyrics, setSavedLrcLyrics] = useState(null);
   const [semitones, setSemitones] = useState(0);
   const [pitchLoading, setPitchLoading] = useState(false);
@@ -214,6 +215,7 @@ export default function Player({
         } else if (data.status === "error") {
           clearInterval(transcribePollRef.current);
           transcribePollRef.current = null;
+          setTranscribeError(data.detail || null);
           setTranscribeStatus("error");
         }
       } catch {}
@@ -232,6 +234,7 @@ export default function Player({
     setKaraokeFile(null);
     setVocalsFile(null);
     setTranscribeStatus("idle");
+    setTranscribeError(null);
     setSavedLrcLyrics(null);
     setSemitones(0);
     setPitchLoading(false);
@@ -413,9 +416,11 @@ export default function Player({
         onLyricsChange(data);
         refreshSeparationStatus(song.video_id);
       } else {
+        setTranscribeError(data.detail || null);
         setTranscribeStatus("error");
       }
-    } catch {
+    } catch (err) {
+      setTranscribeError(err?.message || null);
       setTranscribeStatus("error");
     }
   };
@@ -665,7 +670,16 @@ export default function Player({
                 {transcribeStatus === "error" && (
                   <>
                     <p className="sep-error icon-row"><Icon name="alert" size={15} /> Error al transcribir</p>
-                    <button className="whisper-btn" onClick={() => handleTranscribe(true)}>
+                    {transcribeError && (
+                      <p
+                        className="settings-hint"
+                        title={transcribeError}
+                        style={{ maxWidth: "420px", textAlign: "center", opacity: 0.8 }}
+                      >
+                        {transcribeError.length > 140 ? `${transcribeError.slice(0, 140)}…` : transcribeError}
+                      </p>
+                    )}
+                    <button className="whisper-btn" onClick={() => { setTranscribeError(null); handleTranscribe(true); }}>
                       <Icon name="refresh" size={15} /> Reintentar con Whisper
                     </button>
                   </>

@@ -85,6 +85,14 @@ def _clear_cached_model() -> None:
                 pass
 
 
+def _load_whisper_model_resilient(WhisperModel, model_name: str, device: str, compute_type: str):
+    """Prefer local HuggingFace cache first to avoid HTTP 429 / offline failures."""
+    try:
+        return WhisperModel(model_name, device=device, compute_type=compute_type, local_files_only=True)
+    except Exception:
+        return WhisperModel(model_name, device=device, compute_type=compute_type, local_files_only=False)
+
+
 def _get_faster_whisper_model(model_name: str, device: str):
     _register_cuda_dlls()
     from faster_whisper import WhisperModel
@@ -101,19 +109,31 @@ def _get_faster_whisper_model(model_name: str, device: str):
         _clear_cached_model()
 
         if device == "cuda":
+            if torch.cuda.is_available():
+                try:
+                    torch.cuda.empty_cache()
+                except Exception:
+                    pass
             for compute_type in ("int8_float16", "float16"):
                 try:
                     print(f"[faster-whisper] Cargando '{model_name}' en CUDA ({compute_type})...")
-                    model = WhisperModel(model_name, device="cuda", compute_type=compute_type)
+                    model = _load_whisper_model_resilient(WhisperModel, model_name, "cuda", compute_type)
                     _MODEL_CACHE.update({"engine": "faster-whisper", "name": model_name, "device": "cuda", "model": model})
                     return model, "cuda"
                 except Exception as e:
                     print(f"[faster-whisper] CUDA ({compute_type}) falló: {e}")
 
-        print(f"[faster-whisper] Cargando '{model_name}' en CPU (int8)...")
-        model = WhisperModel(model_name, device="cpu", compute_type="int8")
-        _MODEL_CACHE.update({"engine": "faster-whisper", "name": model_name, "device": "cpu", "model": model})
-        return model, "cpu"
+        last_err = None
+        for compute_type in ("int8", "float32"):
+            try:
+                print(f"[faster-whisper] Cargando '{model_name}' en CPU ({compute_type})...")
+                model = _load_whisper_model_resilient(WhisperModel, model_name, "cpu", compute_type)
+                _MODEL_CACHE.update({"engine": "faster-whisper", "name": model_name, "device": "cpu", "model": model})
+                return model, "cpu"
+            except Exception as e:
+                last_err = e
+                print(f"[faster-whisper] CPU ({compute_type}) falló: {e}")
+        raise last_err or RuntimeError(f"No se pudo cargar el modelo Whisper '{model_name}'")
 
 
 def _get_openai_whisper_model(model_name: str, device: str):
@@ -220,31 +240,50 @@ def _extract_flat_words(segments: list) -> list:
     return words
 
 
+def _transcribe_faster_whisper(model, target_audio: str, language: str = None):
+    kwargs = {
+        "word_timestamps": True,
+        "condition_on_previous_text": False,
+        "no_speech_threshold": 0.55,
+        "beam_size": 5,
+        "vad_filter": True,
+        "vad_parameters": {"min_silence_duration_ms": 500},
+    }
+    if language:
+        kwargs["language"] = language
+
+    try:
+        seg_gen, info = model.transcribe(target_audio, **kwargs)
+        return list(seg_gen), info
+    except Exception as e:
+        err_lower = str(e).lower()
+        # Do not retry VAD if the failure is a CUDA / cuDNN / OOM hardware error
+        if any(tok in err_lower for tok in ("cuda", "cudnn", "cublas", "out of memory", "dll", "library")):
+            raise
+        print(f"[faster-whisper] Reintentando sin VAD ({e})...")
+        kwargs.pop("vad_filter", None)
+        kwargs.pop("vad_parameters", None)
+        seg_gen, info = model.transcribe(target_audio, **kwargs)
+        return list(seg_gen), info
+
+
 def _run_asr(target_audio: str, model_name: str, device: str, language: str = None):
     """Run ASR via faster-whisper (preferred) or openai-whisper (fallback)."""
     engine = get_active_engine()
     if engine == "faster-whisper":
         model, used_device = _get_faster_whisper_model(model_name, device)
-        kwargs = {
-            "word_timestamps": True,
-            "condition_on_previous_text": False,
-            "no_speech_threshold": 0.55,
-            "beam_size": 5,
-            "vad_filter": True,
-            "vad_parameters": {"min_silence_duration_ms": 500},
-        }
-        if language:
-            kwargs["language"] = language
-
         try:
-            seg_gen, info = model.transcribe(target_audio, **kwargs)
-            seg_list = list(seg_gen)
-        except Exception as e:
-            print(f"[faster-whisper] Reintentando sin VAD ({e})...")
-            kwargs.pop("vad_filter", None)
-            kwargs.pop("vad_parameters", None)
-            seg_gen, info = model.transcribe(target_audio, **kwargs)
-            seg_list = list(seg_gen)
+            seg_list, info = _transcribe_faster_whisper(model, target_audio, language=language)
+        except Exception as cuda_err:
+            if used_device == "cuda":
+                print(
+                    f"[faster-whisper] Fallo en CUDA durante transcripción ({cuda_err}). "
+                    "Cambiando automáticamente a CPU (int8)..."
+                )
+                cpu_model, used_device = _get_faster_whisper_model(model_name, "cpu")
+                seg_list, info = _transcribe_faster_whisper(cpu_model, target_audio, language=language)
+            else:
+                raise
 
         segments = []
         full_text_parts = []
@@ -340,6 +379,12 @@ def transcribe_audio(
             accel = "CUDA" if device == "cuda" else "Apple MPS"
             print(f"[Whisper] Separando voces con Demucs ({accel}) antes de transcribir {video_id}...")
             separate_vocals(video_id)
+            gc.collect()
+            if torch.cuda.is_available():
+                try:
+                    torch.cuda.empty_cache()
+                except Exception:
+                    pass
             if os.path.exists(vocals_file):
                 target_audio = vocals_file
                 audio_source = "vocals"
