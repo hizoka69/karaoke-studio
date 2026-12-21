@@ -27,7 +27,10 @@ def main():
     try:
         from faster_whisper import download_model
 
-        download_model(whisper_model)
+        try:
+            download_model(whisper_model, local_files_only=True)
+        except Exception:
+            download_model(whisper_model)
         emit(f"Modelo faster-whisper ({whisper_model}) listo", 100)
     except ImportError:
         import whisper

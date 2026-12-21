@@ -62,8 +62,8 @@ def separate_vocals(video_id: str) -> dict:
     print(f"[Demucs] Procesando {video_id}...")
     result = _run_demucs(device)
 
-    if result.returncode != 0 and device == "mps":
-        print(f"[Demucs] MPS falló ({result.stderr[-250:]}), reintentando en CPU...")
+    if result.returncode != 0 and device in ("cuda", "mps"):
+        print(f"[Demucs] {device.upper()} falló ({result.stderr[-250:]}), reintentando en CPU...")
         result = _run_demucs("cpu")
     
     if result.returncode != 0:

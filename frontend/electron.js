@@ -26,13 +26,16 @@ const discordRpc = new KantoraDiscordRPC()
 // Preserve existing Karaoke Studio runtime/cache on upgrades so users don't re-download models
 try {
   const currentUserData = app.getPath('userData')
-  const hasCurrentRuntime = fs.existsSync(path.join(currentUserData, 'runtime'))
+  const hasCurrentRuntime = fs.existsSync(path.join(currentUserData, 'runtime', 'runtime-state.json'))
   if (!hasCurrentRuntime) {
     const appDataRoot = app.getPath('appData')
     const legacyCandidates = ['karaoke-studio', 'Karaoke Studio']
     for (const dirName of legacyCandidates) {
       const candidate = path.join(appDataRoot, dirName)
-      if (candidate !== currentUserData && fs.existsSync(path.join(candidate, 'runtime'))) {
+      if (
+        candidate !== currentUserData &&
+        fs.existsSync(path.join(candidate, 'runtime', 'runtime-state.json'))
+      ) {
         app.setPath('userData', candidate)
         break
       }

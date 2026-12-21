@@ -1,7 +1,7 @@
 import os
 import subprocess
 
-from config import AUDIO_CACHE_DIR as CACHE_DIR, CREATE_NO_WINDOW, get_ffmpeg_path
+from config import AUDIO_CACHE_DIR as CACHE_DIR, CREATE_NO_WINDOW, get_ffmpeg_path, get_subprocess_env
 
 
 def _base_filename(video_id: str, track: str) -> str:
@@ -47,6 +47,7 @@ def shift_pitch(video_id: str, semitones: int, use_karaoke: bool = False, track:
         cmd,
         capture_output=True,
         text=True,
+        env=get_subprocess_env(),
         creationflags=CREATE_NO_WINDOW,
     )
 
@@ -65,6 +66,7 @@ def shift_pitch(video_id: str, semitones: int, use_karaoke: bool = False, track:
             cmd_fallback,
             capture_output=True,
             text=True,
+            env=get_subprocess_env(),
             creationflags=CREATE_NO_WINDOW,
         )
         if result2.returncode != 0:

@@ -1,11 +1,20 @@
 import gc
 import json
 import os
+import subprocess
 import threading
+import numpy as np
 import torch
 
 from aligner import align_plain_lyrics_to_words
-from config import AUDIO_CACHE_DIR, LYRICS_CACHE_DIR as LYRICS_CACHE, ensure_ffmpeg_in_path
+from config import (
+    AUDIO_CACHE_DIR,
+    CREATE_NO_WINDOW,
+    LYRICS_CACHE_DIR as LYRICS_CACHE,
+    ensure_ffmpeg_in_path,
+    get_ffmpeg_path,
+    get_subprocess_env,
+)
 from separator import separate_vocals
 
 ALLOWED_MODELS = ("small", "medium", "large-v3-turbo")
@@ -240,7 +249,37 @@ def _extract_flat_words(segments: list) -> list:
     return words
 
 
-def _transcribe_faster_whisper(model, target_audio: str, language: str = None):
+def _load_audio_16k_mono(audio_path: str) -> np.ndarray:
+    """Decode any audio file to 16kHz mono float32 via our managed FFmpeg.
+
+    Bypasses faster_whisper.decode_audio / PyAV (av.open), which breaks on PyAV >=17
+    with `TypeError: open() got an unexpected keyword argument 'metadata_errors'`.
+    """
+    ffmpeg = get_ffmpeg_path()
+    cmd = [
+        ffmpeg,
+        "-nostdin",
+        "-threads", "0",
+        "-i", audio_path,
+        "-f", "f32le",
+        "-ac", "1",
+        "-acodec", "pcm_f32le",
+        "-ar", "16000",
+        "pipe:1",
+    ]
+    res = subprocess.run(
+        cmd,
+        capture_output=True,
+        env=get_subprocess_env(),
+        creationflags=CREATE_NO_WINDOW,
+    )
+    if res.returncode != 0 or not res.stdout:
+        err_tail = (res.stderr or b"").decode("utf-8", errors="ignore")[-300:]
+        raise RuntimeError(f"FFmpeg no pudo decodificar el audio para Whisper: {err_tail}")
+    return np.frombuffer(res.stdout, dtype=np.float32).copy()
+
+
+def _transcribe_faster_whisper(model, audio_input, language: str = None):
     kwargs = {
         "word_timestamps": True,
         "condition_on_previous_text": False,
@@ -253,7 +292,7 @@ def _transcribe_faster_whisper(model, target_audio: str, language: str = None):
         kwargs["language"] = language
 
     try:
-        seg_gen, info = model.transcribe(target_audio, **kwargs)
+        seg_gen, info = model.transcribe(audio_input, **kwargs)
         return list(seg_gen), info
     except Exception as e:
         err_lower = str(e).lower()
@@ -263,7 +302,7 @@ def _transcribe_faster_whisper(model, target_audio: str, language: str = None):
         print(f"[faster-whisper] Reintentando sin VAD ({e})...")
         kwargs.pop("vad_filter", None)
         kwargs.pop("vad_parameters", None)
-        seg_gen, info = model.transcribe(target_audio, **kwargs)
+        seg_gen, info = model.transcribe(audio_input, **kwargs)
         return list(seg_gen), info
 
 
@@ -271,9 +310,10 @@ def _run_asr(target_audio: str, model_name: str, device: str, language: str = No
     """Run ASR via faster-whisper (preferred) or openai-whisper (fallback)."""
     engine = get_active_engine()
     if engine == "faster-whisper":
+        audio_waveform = _load_audio_16k_mono(target_audio)
         model, used_device = _get_faster_whisper_model(model_name, device)
         try:
-            seg_list, info = _transcribe_faster_whisper(model, target_audio, language=language)
+            seg_list, info = _transcribe_faster_whisper(model, audio_waveform, language=language)
         except Exception as cuda_err:
             if used_device == "cuda":
                 print(
@@ -281,7 +321,7 @@ def _run_asr(target_audio: str, model_name: str, device: str, language: str = No
                     "Cambiando automáticamente a CPU (int8)..."
                 )
                 cpu_model, used_device = _get_faster_whisper_model(model_name, "cpu")
-                seg_list, info = _transcribe_faster_whisper(cpu_model, target_audio, language=language)
+                seg_list, info = _transcribe_faster_whisper(cpu_model, audio_waveform, language=language)
             else:
                 raise
 
