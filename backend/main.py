@@ -15,7 +15,13 @@ from config import (
     LYRICS_CACHE_DIR,
     SETTINGS_FILE,
 )
-from downloader import download_audio, get_album_tracks, get_artist_catalog, search_songs
+from downloader import (
+    download_audio,
+    get_album_tracks,
+    get_artist_catalog,
+    get_trending_songs,
+    search_songs,
+)
 from lyrics import get_lyrics
 from separator import separate_vocals
 from transcriber import get_active_engine, transcribe_audio
@@ -128,6 +134,16 @@ def artist_album(playlist_url: str, artist: str = ""):
         return get_album_tracks(playlist_url, artist_name=artist)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/trending")
+def trending_songs(region: str = "cl", limit: int = 12, refresh: bool = False):
+    try:
+        return get_trending_songs(region=region, limit=limit, force=refresh)
     except HTTPException:
         raise
     except Exception as e:

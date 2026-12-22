@@ -1,11 +1,28 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 import re
+import time
 import unicodedata
 from urllib.parse import urlparse
 import yt_dlp
 
-from config import AUDIO_CACHE_DIR as CACHE_DIR, ensure_ffmpeg_in_path, get_ffmpeg_path
+from config import (
+    AUDIO_CACHE_DIR as CACHE_DIR,
+    CACHE_BASE,
+    ensure_ffmpeg_in_path,
+    get_ffmpeg_path,
+)
+
+TRENDING_CHARTS = {
+    "cl": {"label": "Chile", "playlist_id": "PL4fGSI1pDJn777t00zYu_BKjXHUdhkXH9"},
+    "mx": {"label": "México", "playlist_id": "PL4fGSI1pDJn6fko1AmNa_pdGPZr5ROFvd"},
+    "ar": {"label": "Argentina", "playlist_id": "PL4fGSI1pDJn4Kd7YEG9LbUqvt64PLs9Fo"},
+    "us": {"label": "EE. UU.", "playlist_id": "PL4fGSI1pDJn6O1LS0XSdF3RyO0Rq_LDeI"},
+    "global": {"label": "Global", "playlist_id": "PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i"},
+}
+_TRENDING_TTL_SECONDS = 6 * 3600
+_TRENDING_MEM_CACHE = {}
 
 _YOUTUBE_HOSTS = {
     "youtube.com",
@@ -398,6 +415,75 @@ def get_album_tracks(playlist_url: str, artist_name: str = "", max_tracks: int =
         "thumbnail": cover,
         "songs": songs,
     }
+
+
+def get_trending_songs(region: str = "cl", limit: int = 16, force: bool = False) -> dict:
+    """Fetch current charting songs from official YouTube Music Charts with 6h local cache."""
+    region_key = (region or "cl").strip().lower()
+    if region_key not in TRENDING_CHARTS:
+        region_key = "cl"
+    limit = max(4, min(int(limit or 16), 30))
+
+    now = time.time()
+    mem_hit = _TRENDING_MEM_CACHE.get(region_key)
+    if not force and mem_hit and (now - mem_hit["fetched_at"]) < _TRENDING_TTL_SECONDS:
+        return {**mem_hit["data"], "songs": mem_hit["data"]["songs"][:limit], "cached": True}
+
+    cache_file = os.path.join(CACHE_BASE, f"trending_{region_key}.json")
+    stale_disk = None
+    if os.path.exists(cache_file):
+        try:
+            with open(cache_file, "r", encoding="utf-8") as fh:
+                disk_payload = json.load(fh)
+            fetched_at = float(disk_payload.get("fetched_at", 0))
+            if disk_payload.get("songs"):
+                stale_disk = disk_payload
+                if not force and (now - fetched_at) < _TRENDING_TTL_SECONDS:
+                    _TRENDING_MEM_CACHE[region_key] = {"fetched_at": fetched_at, "data": disk_payload}
+                    return {**disk_payload, "songs": disk_payload["songs"][:limit], "cached": True}
+        except Exception:
+            pass
+
+    chart = TRENDING_CHARTS[region_key]
+    playlist_url = f"https://www.youtube.com/playlist?list={chart['playlist_id']}"
+
+    try:
+        info = _extract_flat_playlist(playlist_url, max_items=max(limit + 10, 28))
+        songs = []
+        seen_videos = set()
+        for entry in (info or {}).get("entries") or []:
+            if not entry:
+                continue
+            song = _build_song_item(entry)
+            if not song or song["duration"] < 30 or song["duration"] > 600:
+                continue
+            if song["video_id"] in seen_videos:
+                continue
+            seen_videos.add(song["video_id"])
+            song["rank"] = len(songs) + 1
+            songs.append(song)
+            if len(songs) >= 24:
+                break
+
+        payload = {
+            "region": region_key,
+            "label": chart["label"],
+            "chart_title": (info or {}).get("title") or f"Top Songs {chart['label']}",
+            "fetched_at": now,
+            "songs": songs,
+        }
+        _TRENDING_MEM_CACHE[region_key] = {"fetched_at": now, "data": payload}
+        try:
+            os.makedirs(CACHE_BASE, exist_ok=True)
+            with open(cache_file, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False)
+        except Exception:
+            pass
+        return {**payload, "songs": songs[:limit], "cached": False}
+    except Exception:
+        if stale_disk:
+            return {**stale_disk, "songs": stale_disk["songs"][:limit], "cached": True}
+        raise
 
 
 def download_audio(video_id: str, title: str = "audio") -> dict:

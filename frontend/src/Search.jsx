@@ -2,6 +2,22 @@ import { useState, useEffect, useMemo } from "react";
 import { API } from "./api";
 import Icon from "./Icons";
 
+const TRENDING_REGIONS = [
+  { id: "cl", label: "Chile" },
+  { id: "mx", label: "México" },
+  { id: "ar", label: "Argentina" },
+  { id: "us", label: "EE. UU." },
+  { id: "global", label: "Global" },
+];
+
+function loadSavedTrendingRegion() {
+  try {
+    const saved = localStorage.getItem("kantora_trending_region");
+    if (saved && TRENDING_REGIONS.some((r) => r.id === saved)) return saved;
+  } catch {}
+  return "cl";
+}
+
 function cleanYoutubeTitle(raw) {
   return (raw || "")
     .replace(/[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visualizer)|video\s*oficial|audio\s*oficial|clip\s*oficial|videoclip(?:\s*oficial)?|letra(?:\s*\/\s*lyrics)?|lyrics?(?:\s*video)?|con\s*letra|visualizer|hd|4k|hq|audio|video|mv)\s*[\)\]\}]/gi, " ")
@@ -215,6 +231,11 @@ export default function Search({
   const [openMenuId, setOpenMenuId] = useState(null);
   const [downloading, setDownloading] = useState(null);
   const [history, setHistory] = useState([]);
+  const [trendingRegion, setTrendingRegion] = useState(loadSavedTrendingRegion);
+  const [trendingSongs, setTrendingSongs] = useState([]);
+  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingError, setTrendingError] = useState(false);
+  const [trendingNonce, setTrendingNonce] = useState(0);
   const [brokenAvatars, setBrokenAvatars] = useState({});
 
   const updateArtistView = (nextOrUpdater) => {
@@ -253,6 +274,55 @@ export default function Search({
       if (retryTimer) clearTimeout(retryTimer);
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    let retryTimer = null;
+    const isRefresh = trendingNonce > 0;
+    setTrendingLoading(true);
+    setTrendingError(false);
+
+    const fetchTrending = (retries = 4) => {
+      fetch(
+        `${API}/trending?region=${encodeURIComponent(trendingRegion)}&limit=12${isRefresh ? "&refresh=true" : ""}`
+      )
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((data) => {
+          if (!active) return;
+          setTrendingSongs(data.songs || []);
+          setTrendingLoading(false);
+          setTrendingError(false);
+        })
+        .catch(() => {
+          if (!active) return;
+          if (retries > 0) {
+            retryTimer = setTimeout(() => fetchTrending(retries - 1), 2200);
+          } else {
+            setTrendingLoading(false);
+            setTrendingError(true);
+          }
+        });
+    };
+
+    fetchTrending();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [trendingRegion, trendingNonce]);
+
+  const handleSelectTrendingRegion = (regionId) => {
+    if (regionId === trendingRegion) return;
+    setTrendingRegion(regionId);
+    setTrendingNonce(0);
+    setTrendingSongs([]);
+    try {
+      localStorage.setItem("kantora_trending_region", regionId);
+    } catch {}
+  };
 
   const runSearch = async (searchText) => {
     const trimmed = (searchText || "").trim();
@@ -479,7 +549,7 @@ export default function Search({
     setBrokenAvatars((prev) => ({ ...prev, [key]: true }));
   };
 
-  const renderSongCard = (song, { showViews = false, allowArtistClick = true } = {}) => {
+  const renderSongCard = (song, { showViews = false, allowArtistClick = true, showRank = false } = {}) => {
     const canOpenChannel =
       allowArtistClick &&
       Boolean(song.channel_url) &&
@@ -494,6 +564,11 @@ export default function Search({
         >
           <div className="song-thumb">
             <img src={song.thumbnail} alt={song.title} loading="lazy" />
+            {showRank && song.rank && (
+              <span className={`chart-rank-badge ${song.rank <= 3 ? "top3" : ""}`}>
+                #{song.rank}
+              </span>
+            )}
             <div className="song-thumb-overlay">
               {downloading === song.video_id ? (
                 <div className="download-progress">
@@ -820,8 +895,8 @@ export default function Search({
         </div>
       )}
 
-      {/* Guia de inicio */}
-      {showHistory && history.length === 0 && (
+      {/* Guia de inicio (solo si no hay historial ni tendencias cargadas) */}
+      {showHistory && history.length === 0 && !trendingLoading && trendingSongs.length === 0 && (
         <div className="guide-container">
           <div className="guide-step">
             <span className="guide-num">1</span>
@@ -889,6 +964,76 @@ export default function Search({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Tendencias de YouTube para cantar */}
+      {showHistory && (
+        <div className="trending-section">
+          <div className="trending-header">
+            <div className="trending-title-wrap">
+              <h2 className="history-title">
+                <Icon name="trending-up" size={18} /> En tendencia en YouTube
+              </h2>
+              <span className="trending-sub">Lo más escuchado para cantar hoy</span>
+            </div>
+            <div className="trending-controls">
+              <div className="trending-regions" role="tablist" aria-label="País del chart">
+                {TRENDING_REGIONS.map((reg) => (
+                  <button
+                    key={reg.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={trendingRegion === reg.id}
+                    className={`trending-region-btn ${trendingRegion === reg.id ? "active" : ""}`}
+                    onClick={() => handleSelectTrendingRegion(reg.id)}
+                  >
+                    {reg.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="trending-refresh-btn"
+                title="Actualizar tendencias"
+                disabled={trendingLoading}
+                onClick={() => setTrendingNonce((n) => n + 1)}
+              >
+                <Icon name="refresh" size={14} spin={trendingLoading} />
+              </button>
+            </div>
+          </div>
+
+          {trendingLoading && trendingSongs.length === 0 ? (
+            <div className="results-grid">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <div key={idx} className="song-card-skeleton" aria-hidden="true">
+                  <div className="skeleton-thumb" />
+                  <div className="skeleton-body">
+                    <div className="skeleton-line long" />
+                    <div className="skeleton-line short" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : trendingSongs.length > 0 ? (
+            <div className="results-grid">
+              {trendingSongs.map((song) =>
+                renderSongCard(song, { showViews: true, allowArtistClick: true, showRank: true })
+              )}
+            </div>
+          ) : trendingError ? (
+            <div className="trending-empty">
+              <span>No se pudieron cargar las tendencias en este momento.</span>
+              <button
+                type="button"
+                className="artist-subback-btn"
+                onClick={() => setTrendingNonce((n) => n + 1)}
+              >
+                <Icon name="refresh" size={13} /> Reintentar
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
 
