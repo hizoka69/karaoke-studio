@@ -139,7 +139,7 @@
           ]
         }
       ],
-      "artifactName": "Kantora-Linux-${arch}-${version}.${ext}"
+      "artifactName": "Kantora-Linux-x64-${version}.${ext}"
     },
     "deb": {
       "maintainer": "Joaquin Hernandez <hizoka69@users.noreply.github.com>"

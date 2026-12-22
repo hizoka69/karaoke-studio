@@ -55,8 +55,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ls -lh dist-electron/Kantora-Linux-x64-*.AppImage
-          ls -lh dist-electron/Kantora-Linux-x64-*.deb
+          ls -lh dist-electron/
+          ls -lh dist-electron/Kantora-Linux-*.AppImage
+          ls -lh dist-electron/Kantora-Linux-*.deb
           test -x dist-electron/linux-unpacked/kantora
           test -x dist-electron/linux-unpacked/kantora.bin
           head -n 3 dist-electron/linux-unpacked/kantora
@@ -91,5 +92,5 @@ jobs:
             - **Demucs (`htdemucs`)** y **`faster-whisper`** con precarga automática de librerías CUDA/cuDNN del entorno
             - **FFmpeg + FFprobe GPL** con `librubberband` (cambio de tono) y **Deno** para YouTube
           files: |
-            frontend/dist-electron/Kantora-Linux-x64-*.AppImage
-            frontend/dist-electron/Kantora-Linux-x64-*.deb
+            frontend/dist-electron/Kantora-Linux-*.AppImage
+            frontend/dist-electron/Kantora-Linux-*.deb
