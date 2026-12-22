@@ -1,7 +1,9 @@
+import ctypes
 import gc
 import json
 import os
 import subprocess
+import sys
 import threading
 import numpy as np
 import torch
@@ -26,43 +28,81 @@ _CUDA_DLLS_REGISTERED = False
 
 
 def _register_cuda_dlls() -> None:
-    """Expose PyTorch's bundled CUDA 12 / cuDNN 9 DLLs so CTranslate2/faster-whisper uses GPU on Windows."""
+    """Expose PyTorch's bundled CUDA 12 / cuDNN 9 libs so CTranslate2/faster-whisper uses GPU on Windows & Linux."""
     global _CUDA_DLLS_REGISTERED
-    if _CUDA_DLLS_REGISTERED or os.name != "nt":
+    if _CUDA_DLLS_REGISTERED:
         return
     _CUDA_DLLS_REGISTERED = True
 
-    candidates = []
-    try:
-        torch_lib = os.path.join(os.path.dirname(os.path.abspath(torch.__file__)), "lib")
-        if os.path.isdir(torch_lib):
-            candidates.append(torch_lib)
-    except Exception:
-        pass
+    if os.name == "nt":
+        candidates = []
+        try:
+            torch_lib = os.path.join(os.path.dirname(os.path.abspath(torch.__file__)), "lib")
+            if os.path.isdir(torch_lib):
+                candidates.append(torch_lib)
+        except Exception:
+            pass
 
-    # Also check nvidia/*/bin folders if installed as separate wheels
-    try:
-        site_dir = os.path.dirname(os.path.dirname(os.path.abspath(torch.__file__)))
-        nvidia_dir = os.path.join(site_dir, "nvidia")
-        if os.path.isdir(nvidia_dir):
-            for entry in os.listdir(nvidia_dir):
-                bin_dir = os.path.join(nvidia_dir, entry, "bin")
-                if os.path.isdir(bin_dir):
-                    candidates.append(bin_dir)
-    except Exception:
-        pass
+        # Also check nvidia/*/bin folders if installed as separate wheels
+        try:
+            site_dir = os.path.dirname(os.path.dirname(os.path.abspath(torch.__file__)))
+            nvidia_dir = os.path.join(site_dir, "nvidia")
+            if os.path.isdir(nvidia_dir):
+                for entry in os.listdir(nvidia_dir):
+                    bin_dir = os.path.join(nvidia_dir, entry, "bin")
+                    if os.path.isdir(bin_dir):
+                        candidates.append(bin_dir)
+        except Exception:
+            pass
 
-    current_path = os.environ.get("PATH", "")
-    path_parts = current_path.split(os.pathsep)
-    for directory in candidates:
-        if directory not in path_parts:
-            path_parts.insert(0, directory)
-        if hasattr(os, "add_dll_directory"):
-            try:
-                _DLL_HANDLES.append(os.add_dll_directory(directory))
-            except OSError:
-                pass
-    os.environ["PATH"] = os.pathsep.join(path_parts)
+        current_path = os.environ.get("PATH", "")
+        path_parts = current_path.split(os.pathsep)
+        for directory in candidates:
+            if directory not in path_parts:
+                path_parts.insert(0, directory)
+            if hasattr(os, "add_dll_directory"):
+                try:
+                    _DLL_HANDLES.append(os.add_dll_directory(directory))
+                except OSError:
+                    pass
+        os.environ["PATH"] = os.pathsep.join(path_parts)
+        return
+
+    # On virgin Linux PCs with NVIDIA driver (and no system CUDA toolkit), preload bundled CUDA/cuDNN .so globally
+    if sys.platform.startswith("linux"):
+        lib_dirs = []
+        try:
+            torch_dir = os.path.dirname(os.path.abspath(torch.__file__))
+            torch_lib = os.path.join(torch_dir, "lib")
+            if os.path.isdir(torch_lib):
+                lib_dirs.append(torch_lib)
+            site_dir = os.path.dirname(torch_dir)
+            nvidia_dir = os.path.join(site_dir, "nvidia")
+            if os.path.isdir(nvidia_dir):
+                for entry in os.listdir(nvidia_dir):
+                    nv_lib = os.path.join(nvidia_dir, entry, "lib")
+                    if os.path.isdir(nv_lib):
+                        lib_dirs.append(nv_lib)
+        except Exception:
+            pass
+
+        rtld_global = getattr(ctypes, "RTLD_GLOBAL", 0)
+        target_prefixes = (
+            "libcublasLt.so.12",
+            "libcublas.so.12",
+            "libcudnn_ops.so.9",
+            "libcudnn_cnn.so.9",
+            "libcudnn.so.9",
+        )
+        for prefix in target_prefixes:
+            for d in lib_dirs:
+                so_path = os.path.join(d, prefix)
+                if os.path.isfile(so_path):
+                    try:
+                        _DLL_HANDLES.append(ctypes.CDLL(so_path, mode=rtld_global))
+                        break
+                    except OSError:
+                        pass
 
 
 def get_active_engine() -> str:

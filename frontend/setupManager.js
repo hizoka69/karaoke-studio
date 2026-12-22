@@ -6,6 +6,7 @@ const path = require('path')
 
 const IS_WIN = process.platform === 'win32'
 const IS_MAC = process.platform === 'darwin'
+const IS_LINUX = process.platform === 'linux'
 
 const UV_WIN_URL =
   'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
@@ -21,6 +22,7 @@ function getPlatformBinaries(arch = process.arch) {
       uvArchive: 'uv.zip',
       uvName: 'uv.exe',
       ffmpegBundleUrl: FFMPEG_WIN_URL,
+      ffmpegBundleArchive: 'ffmpeg.zip',
       ffmpegUrls: null,
       ffprobeUrls: null,
       ffmpegName: 'ffmpeg.exe',
@@ -31,6 +33,30 @@ function getPlatformBinaries(arch = process.arch) {
   }
 
   const isArm64 = arch === 'arm64'
+
+  if (IS_LINUX) {
+    return {
+      // Static musl build works across any Linux distro/glibc version on virgin PCs
+      uvUrl: isArm64
+        ? 'https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-unknown-linux-musl.tar.gz'
+        : 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-musl.tar.gz',
+      uvArchive: 'uv.tar.gz',
+      uvName: 'uv',
+      ffmpegBundleUrl: isArm64
+        ? 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz'
+        : 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz',
+      ffmpegBundleArchive: 'ffmpeg.tar.xz',
+      ffmpegUrls: null,
+      ffprobeUrls: null,
+      ffmpegName: 'ffmpeg',
+      ffprobeName: 'ffprobe',
+      denoUrl: isArm64
+        ? 'https://github.com/denoland/deno/releases/latest/download/deno-aarch64-unknown-linux-gnu.zip'
+        : 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip',
+      denoName: 'deno',
+    }
+  }
+
   return {
     uvUrl: isArm64
       ? 'https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-apple-darwin.tar.gz'
@@ -38,6 +64,7 @@ function getPlatformBinaries(arch = process.arch) {
     uvArchive: 'uv.tar.gz',
     uvName: 'uv',
     ffmpegBundleUrl: null,
+    ffmpegBundleArchive: null,
     ffmpegUrls: isArm64
       ? [
           'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/snapshot/ffmpeg.zip',
@@ -112,6 +139,43 @@ function ffmpegHasRubberband(ffmpegCmd) {
   } catch {
     return false
   }
+}
+
+function getPythonCudaLibDirs(pythonExe) {
+  if (!IS_LINUX || !pythonExe) return []
+  const dirs = []
+  try {
+    // Expected layout: <venv>/bin/python3 -> <venv>/lib/python3.*/site-packages
+    const venvRoot = path.resolve(path.dirname(pythonExe), '..')
+    const libRoot = path.join(venvRoot, 'lib')
+    if (!fs.existsSync(libRoot)) return []
+
+    const pyDirs = fs
+      .readdirSync(libRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name.startsWith('python'))
+      .map((d) => path.join(libRoot, d.name, 'site-packages'))
+
+    for (const sp of pyDirs) {
+      if (!fs.existsSync(sp)) continue
+      const torchLib = path.join(sp, 'torch', 'lib')
+      if (fs.existsSync(torchLib)) dirs.push(torchLib)
+
+      const ct2Libs = path.join(sp, 'ctranslate2.libs')
+      if (fs.existsSync(ct2Libs)) dirs.push(ct2Libs)
+
+      const nvidiaRoot = path.join(sp, 'nvidia')
+      if (fs.existsSync(nvidiaRoot)) {
+        for (const entry of fs.readdirSync(nvidiaRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue
+          const nvLib = path.join(nvidiaRoot, entry.name, 'lib')
+          if (fs.existsSync(nvLib)) dirs.push(nvLib)
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: CPU fallback still works
+  }
+  return [...new Set(dirs)]
 }
 
 function findAvailableFfmpeg(layout, backendDir) {
@@ -244,6 +308,19 @@ function detectHardware() {
     }
   }
 
+  if (IS_LINUX && process.arch === 'arm64') {
+    return {
+      hasNvidia: false,
+      hasMps: false,
+      platform: 'linux',
+      arch: 'arm64',
+      gpuName: null,
+      driver: '',
+      torchVariant: 'linux-arm64-cpu',
+      label: 'Linux ARM64 (CPU)',
+    }
+  }
+
   try {
     const out = execFileSync(
       'nvidia-smi',
@@ -253,6 +330,20 @@ function detectHardware() {
     const firstLine = out.split(/\r?\n/)[0] || ''
     const [gpuName, driver] = firstLine.split(',').map((s) => s.trim())
     if (gpuName) {
+      const driverMajor = parseInt(String(driver || '').split('.')[0], 10) || 0
+      // CUDA 12.1 requires NVIDIA driver >= 525 (Linux) / >= 527 (Windows)
+      if (driverMajor > 0 && driverMajor < 525) {
+        return {
+          hasNvidia: false,
+          hasMps: false,
+          platform: process.platform,
+          arch: process.arch,
+          gpuName,
+          driver: driver || '',
+          torchVariant: 'cpu',
+          label: `${gpuName} (driver ${driver} antiguo — modo CPU)`,
+        }
+      }
       return {
         hasNvidia: true,
         hasMps: false,
@@ -420,7 +511,7 @@ function makeExecutable(filePath) {
   }
 }
 
-async function extractArchive(archivePath, destDir, onLine) {
+async function extractArchive(archivePath, destDir, onLine, pythonExe = null) {
   fs.mkdirSync(destDir, { recursive: true })
   if (IS_WIN) {
     const escapedZip = archivePath.replace(/'/g, "''")
@@ -439,8 +530,25 @@ async function extractArchive(archivePath, destDir, onLine) {
     return
   }
 
+  // On virgin Linux PCs, 'unzip' and 'xz-utils' may not be preinstalled.
+  // Once our managed Python 3.12 is available, use its built-in zipfile/tarfile (includes lzma).
+  if (pythonExe && fs.existsSync(pythonExe)) {
+    const pyExtract = [
+      'import sys, zipfile, tarfile',
+      'src, dst = sys.argv[1], sys.argv[2]',
+      'if src.endswith(".zip"):',
+      '    with zipfile.ZipFile(src, "r") as zf: zf.extractall(dst)',
+      'else:',
+      '    with tarfile.open(src, "r:*") as tf: tf.extractall(dst)',
+    ].join('\n')
+    await runCommandStreaming(pythonExe, ['-c', pyExtract, archivePath, destDir], {}, onLine)
+    return
+  }
+
   if (archivePath.endsWith('.tar.gz') || archivePath.endsWith('.tgz')) {
     await runCommandStreaming('tar', ['-xzf', archivePath, '-C', destDir], {}, onLine)
+  } else if (archivePath.endsWith('.tar.xz') || archivePath.endsWith('.txz')) {
+    await runCommandStreaming('tar', ['-xJf', archivePath, '-C', destDir], {}, onLine)
   } else {
     await runCommandStreaming('unzip', ['-o', '-q', archivePath, '-d', destDir], {}, onLine)
   }
@@ -586,14 +694,17 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
     if (!reuseLocal) {
       const constraintsPath = path.join(layout.runtimeDir, 'torch-constraints.txt')
 
-      if (IS_MAC) {
+      if (IS_MAC || hardware.torchVariant === 'linux-arm64-cpu') {
         const isMacIntel = hardware.torchVariant === 'mac-x64-cpu'
+        const isLinuxArm64 = hardware.torchVariant === 'linux-arm64-cpu'
         const torchPkgs = isMacIntel
           ? ['torch==2.2.2', 'torchaudio==2.2.2', 'numpy<2']
           : ['torch==2.5.1', 'torchaudio==2.5.1']
 
         detail = hardware.hasMps
           ? `Instalando PyTorch con aceleración Apple Metal (${hardware.gpuName})...`
+          : isLinuxArm64
+          ? 'Instalando PyTorch para Linux ARM64 (modo CPU)...'
           : 'Instalando PyTorch para Mac Intel (modo CPU)...'
         overallPercent = 30
         pushState()
@@ -616,14 +727,15 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
           : 'torch==2.5.1\ntorchaudio==2.5.1\n'
         fs.writeFileSync(constraintsPath, constraintsContent, 'utf-8')
 
-        // Intel Mac uses demucs==4.0.1 (pure Python) because demucs 4.1 depends on Rust 'sphn' without x86_64 macOS wheel
-        const macPackages = isMacIntel
-          ? CORE_PACKAGES.map((p) => (p.startsWith('demucs') ? 'demucs==4.0.1' : p))
-          : CORE_PACKAGES
+        // Intel Mac and Linux ARM64 use demucs==4.0.1 (pure Python) to avoid missing Rust 'sphn' wheels
+        const compatPackages =
+          isMacIntel || isLinuxArm64
+            ? CORE_PACKAGES.map((p) => (p.startsWith('demucs') ? 'demucs==4.0.1' : p))
+            : CORE_PACKAGES
 
         await runCommandStreaming(
           layout.uvExe,
-          ['pip', 'install', '--python', pythonExe, '-c', constraintsPath, ...macPackages],
+          ['pip', 'install', '--python', pythonExe, '-c', constraintsPath, ...compatPackages],
           {},
           (l) => log(l)
         )
@@ -703,9 +815,9 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
 
       if (bins.ffmpegBundleUrl) {
         log(`Descargando FFmpeg desde ${bins.ffmpegBundleUrl}`)
-        const ffZip = path.join(layout.runtimeDir, 'ffmpeg.zip')
+        const ffArchive = path.join(layout.runtimeDir, bins.ffmpegBundleArchive || 'ffmpeg.zip')
         const ffTmp = path.join(layout.runtimeDir, 'ffmpeg_extract')
-        await downloadFile(bins.ffmpegBundleUrl, ffZip, ({ percent }) => {
+        await downloadFile(bins.ffmpegBundleUrl, ffArchive, ({ percent }) => {
           overallPercent = 54 + Math.round(percent * 0.08)
           detail = `Descargando FFmpeg... ${percent}%`
           pushState()
@@ -713,7 +825,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
 
         detail = `Extrayendo ${bins.ffmpegName} y ${bins.ffprobeName}...`
         pushState()
-        await extractArchive(ffZip, ffTmp, (l) => log(l))
+        await extractArchive(ffArchive, ffTmp, (l) => log(l), pythonExe)
         const foundFf = findFileRecursive(ffTmp, bins.ffmpegName)
         const foundProbe = findFileRecursive(ffTmp, bins.ffprobeName)
         if (!foundFf || !foundProbe) {
@@ -724,7 +836,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
         makeExecutable(layout.ffmpegExe)
         makeExecutable(layout.ffprobeExe)
         fs.rmSync(ffTmp, { recursive: true, force: true })
-        fs.rmSync(ffZip, { force: true })
+        fs.rmSync(ffArchive, { force: true })
       } else {
         // macOS: separate notarized static archives for ffmpeg and ffprobe
         log(`Descargando FFmpeg para macOS (${hardware.arch})...`)
@@ -782,7 +894,7 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
           pushState()
         })
 
-        await extractArchive(denoZip, denoTmp, (l) => log(l))
+        await extractArchive(denoZip, denoTmp, (l) => log(l), pythonExe)
         const foundDeno = findFileRecursive(denoTmp, bins.denoName)
         if (foundDeno) {
           fs.copyFileSync(foundDeno, layout.denoExe)
@@ -822,9 +934,18 @@ async function runAutomatedSetup(layout, backendDir, emit, options = {}) {
     .filter(Boolean)
     .join(path.delimiter)
 
+  const cudaLibDirs = getPythonCudaLibDirs(pythonExe)
+  const mergedLdLibraryPath = [
+    ...cudaLibDirs,
+    process.env.LD_LIBRARY_PATH || '',
+  ]
+    .filter(Boolean)
+    .join(path.delimiter)
+
   const pyEnv = {
     ...process.env,
     PATH: mergedPath,
+    ...(IS_LINUX && mergedLdLibraryPath ? { LD_LIBRARY_PATH: mergedLdLibraryPath } : {}),
     PYTHONUTF8: '1',
     HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
     ...(IS_MAC ? { PYTORCH_ENABLE_MPS_FALLBACK: '1' } : {}),
@@ -941,7 +1062,7 @@ async function updateYtDlp(layout, backendDir, isPackaged) {
 function compareSemver(a, b) {
   const clean = (v) =>
     String(v || '0.0.0')
-      .replace(/^mac-v/i, '')
+      .replace(/^(mac|linux)-v/i, '')
       .replace(/^v/i, '')
       .split('.')
       .map((n) => parseInt(n, 10) || 0)
@@ -977,10 +1098,29 @@ function pickPlatformRelease(releases) {
     return { release: macRelease, asset }
   }
 
-  // Windows: strictly match Windows v* releases with .exe installer (never mac-v*)
+  if (IS_LINUX) {
+    const linuxRelease = valid.find(
+      (r) =>
+        /^linux-v/i.test(String(r.tag_name || '')) ||
+        (r.assets || []).some((a) => /\.(AppImage|deb)$/i.test(String(a.name || '')))
+    )
+    if (!linuxRelease) return null
+
+    const assets = linuxRelease.assets || []
+    const runningAppImage = Boolean(process.env.APPIMAGE)
+    const preferredRegex = runningAppImage ? /\.AppImage$/i : /\.deb$/i
+    const fallbackRegex = runningAppImage ? /\.deb$/i : /\.AppImage$/i
+    const asset =
+      assets.find((a) => preferredRegex.test(String(a.name || ''))) ||
+      assets.find((a) => fallbackRegex.test(String(a.name || ''))) ||
+      null
+    return { release: linuxRelease, asset }
+  }
+
+  // Windows: strictly match Windows v* releases with .exe installer (never mac-v* or linux-v*)
   const winRelease = valid.find(
     (r) =>
-      !/^mac-v/i.test(String(r.tag_name || '')) &&
+      !/^(mac|linux)-v/i.test(String(r.tag_name || '')) &&
       (r.assets || []).some((a) => /\.exe$/i.test(String(a.name || '')))
   )
   if (!winRelease) return null
@@ -1021,7 +1161,7 @@ function checkForUpdates(currentVersion, repo = 'hizoka69/karaoke-studio') {
             }
             const { release, asset } = picked
             const latestTag = release.tag_name || release.name || currentVersion
-            const latestVersion = String(latestTag).replace(/^mac-v/i, '').replace(/^v/i, '')
+            const latestVersion = String(latestTag).replace(/^(mac|linux)-v/i, '').replace(/^v/i, '')
             const updateAvailable = compareSemver(latestVersion, currentVersion) > 0
             resolve({
               ok: true,
@@ -1054,11 +1194,14 @@ function checkForUpdates(currentVersion, repo = 'hizoka69/karaoke-studio') {
 
 module.exports = {
   getRuntimeLayout,
+  getPythonCudaLibDirs,
+  getPlatformBinaries,
   resolveRuntime,
   detectHardware,
   runAutomatedSetup,
   updateYtDlp,
   createInitialSteps,
   compareSemver,
+  pickPlatformRelease,
   checkForUpdates,
 }

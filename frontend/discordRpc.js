@@ -54,6 +54,7 @@ function getIpcPaths() {
     for (let i = 0; i < 10; i += 1) {
       paths.push(path.join(dir, `discord-ipc-${i}`))
       paths.push(path.join(dir, 'app', 'com.discordapp.Discord', `discord-ipc-${i}`))
+      paths.push(path.join(dir, 'snap.discord', `discord-ipc-${i}`))
     }
   }
   return paths

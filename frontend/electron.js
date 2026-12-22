@@ -6,6 +6,7 @@ const fs = require('fs')
 
 const {
   getRuntimeLayout,
+  getPythonCudaLibDirs,
   resolveRuntime,
   detectHardware,
   runAutomatedSetup,
@@ -94,6 +95,14 @@ function killOldBackend() {
         windowsHide: true,
         stdio: 'ignore',
       })
+    } else if (process.platform === 'linux') {
+      execSync(
+        'fuser -k 8765/tcp 2>/dev/null || (command -v lsof >/dev/null 2>&1 && lsof -ti :8765 2>/dev/null | xargs -r kill -9 2>/dev/null) || true',
+        {
+          shell: '/bin/sh',
+          stdio: 'ignore',
+        }
+      )
     } else {
       execSync('lsof -ti :8765 | xargs kill -9 2>/dev/null || true', {
         shell: '/bin/sh',
@@ -213,9 +222,21 @@ function startBackend(runtime) {
     .filter(Boolean)
     .join(path.delimiter)
 
+  const cudaLibDirs =
+    process.platform === 'linux' ? getPythonCudaLibDirs(resolved.pythonExe) : []
+  const mergedLdLibraryPath = [
+    ...cudaLibDirs,
+    process.env.LD_LIBRARY_PATH || '',
+  ]
+    .filter(Boolean)
+    .join(path.delimiter)
+
   const childEnv = {
     ...process.env,
     PATH: mergedPath,
+    ...(process.platform === 'linux' && mergedLdLibraryPath
+      ? { LD_LIBRARY_PATH: mergedLdLibraryPath }
+      : {}),
     PYTHONUTF8: '1',
     HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
     ...(process.platform === 'darwin' ? { PYTORCH_ENABLE_MPS_FALLBACK: '1' } : {}),
@@ -286,9 +307,12 @@ function setupSession() {
 }
 
 function getWindowIcon() {
+  const preferred = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
   const candidates = [
-    path.join(__dirname, 'dist', process.platform === 'darwin' ? 'icon.png' : 'icon.ico'),
-    path.join(__dirname, 'public', process.platform === 'darwin' ? 'icon.png' : 'icon.ico'),
+    path.join(__dirname, 'dist', preferred),
+    path.join(__dirname, 'public', preferred),
+    path.join(__dirname, 'dist', 'icon.png'),
+    path.join(__dirname, 'public', 'icon.png'),
     path.join(__dirname, 'dist', 'icon.ico'),
     path.join(__dirname, 'public', 'icon.ico'),
   ]

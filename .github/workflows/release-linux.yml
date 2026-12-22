@@ -1,0 +1,95 @@
+name: Build & Release Linux Installers (AppImage + deb)
+
+on:
+  push:
+    tags:
+      - "linux-v*"
+  workflow_dispatch:
+    inputs:
+      linux_version:
+        description: "Linux version (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Resolve independent Linux version from tag
+        working-directory: frontend
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/linux-v* ]]; then
+            LINUX_VER="${GITHUB_REF_NAME#linux-v}"
+          else
+            LINUX_VER="${{ inputs.linux_version || '1.0.0' }}"
+          fi
+          echo "LINUX_VER=${LINUX_VER}" >> "$GITHUB_ENV"
+          npm version "${LINUX_VER}" --no-git-tag-version --allow-same-version
+
+      - name: Build Linux AppImage and deb packages (x64)
+        working-directory: frontend
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run electron:installer:linux
+
+      - name: Verify packaged Linux artifacts and sandbox wrapper
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh dist-electron/Kantora-Linux-x64-*.AppImage
+          ls -lh dist-electron/Kantora-Linux-x64-*.deb
+          test -x dist-electron/linux-unpacked/kantora
+          test -x dist-electron/linux-unpacked/kantora.bin
+          head -n 3 dist-electron/linux-unpacked/kantora
+
+      - name: Publish separate Linux GitHub Release (does not overwrite Windows latest)
+        if: startsWith(github.ref, 'refs/tags/linux-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Kantora Linux v${{ env.LINUX_VER }}"
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          body: |
+            ### Kantora para Linux (v${{ env.LINUX_VER }})
+
+            Instaladores oficiales independientes para **PCs Linux vírgenes (64-bit / x86_64)** — no necesitas instalar Python, FFmpeg, Deno ni CUDA Toolkit manualmente:
+
+            - **Ubuntu / Debian / Linux Mint / Pop!_OS / Zorin (recomendado):** descarga `Kantora-Linux-x64-${{ env.LINUX_VER }}.deb` e instala con doble clic o:
+              ```bash
+              sudo apt install ./Kantora-Linux-x64-${{ env.LINUX_VER }}.deb
+              ```
+            - **Arch / Fedora / openSUSE / SteamOS / cualquier distro (portable):** descarga `Kantora-Linux-x64-${{ env.LINUX_VER }}.AppImage`, dale permiso de ejecución y ábrelo:
+              ```bash
+              chmod +x Kantora-Linux-x64-${{ env.LINUX_VER }}.AppImage
+              ./Kantora-Linux-x64-${{ env.LINUX_VER }}.AppImage
+              ```
+              *(Si tu distro no trae `libfuse2` instalado, puedes ejecutarlo igual con `--appimage-extract-and-run`.)*
+
+            ### Primer inicio automatizado
+            Al abrir **Kantora** por primera vez, el asistente descarga e instala automáticamente en tu carpeta de usuario (`~/.config/kantora/runtime`):
+            - **Python 3.12 aislado** (`uv` binario estático musl)
+            - **PyTorch 2.5.1** con **CUDA 12.1** si detecta GPU NVIDIA (driver >= 525) o **modo CPU** automáticamente
+            - **Demucs (`htdemucs`)** y **`faster-whisper`** con precarga automática de librerías CUDA/cuDNN del entorno
+            - **FFmpeg + FFprobe GPL** con `librubberband` (cambio de tono) y **Deno** para YouTube
+          files: |
+            frontend/dist-electron/Kantora-Linux-x64-*.AppImage
+            frontend/dist-electron/Kantora-Linux-x64-*.deb

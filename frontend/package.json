@@ -2,6 +2,7 @@
   "name": "kantora",
   "version": "1.0.8",
   "description": "Kantora by Hizoka",
+  "homepage": "https://karaokstudio.vercel.app",
   "author": "Hizoka",
   "private": true,
   "main": "electron.js",
@@ -14,7 +15,10 @@
     "electron:build": "vite build && electron-builder build --win --dir --publish never",
     "electron:installer": "vite build && electron-builder build --win nsis --publish never",
     "electron:installer:mac-arm64": "vite build && electron-builder build --mac dmg --arm64 --publish never",
-    "electron:installer:mac-x64": "vite build && electron-builder build --mac dmg --x64 --publish never"
+    "electron:installer:mac-x64": "vite build && electron-builder build --mac dmg --x64 --publish never",
+    "electron:installer:linux": "vite build && electron-builder build --linux AppImage deb --x64 --publish never",
+    "electron:installer:linux-appimage": "vite build && electron-builder build --linux AppImage --x64 --publish never",
+    "electron:installer:linux-deb": "vite build && electron-builder build --linux deb --x64 --publish never"
   },
   "dependencies": {
     "react": "^18.3.0",
@@ -30,6 +34,7 @@
     "appId": "com.hizoka.kantora",
     "productName": "Kantora",
     "icon": "public/icon.ico",
+    "afterPack": "build/linuxAfterPack.js",
     "compression": "maximum",
     "directories": {
       "output": "dist-electron"
@@ -107,6 +112,37 @@
           "path": "/Applications"
         }
       ]
+    },
+    "linux": {
+      "icon": "public/icon.png",
+      "executableName": "kantora",
+      "category": "AudioVideo",
+      "synopsis": "Karaoke con IA 100% local",
+      "description": "Kantora by Hizoka: Karaoke con separacion de voces Demucs, letras sincronizadas con faster-whisper, cambio de tono y proyeccion TV.",
+      "desktop": {
+        "Name": "Kantora",
+        "Comment": "Karaoke con IA 100% local",
+        "Categories": "AudioVideo;Audio;Music;",
+        "StartupWMClass": "kantora"
+      },
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Kantora-Linux-${arch}-${version}.${ext}"
+    },
+    "deb": {
+      "maintainer": "Joaquin Hernandez <hizoka69@users.noreply.github.com>"
     },
     "extraFiles": [
       {
