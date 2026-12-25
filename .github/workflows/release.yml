@@ -27,6 +27,17 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Resolve Windows version from tag
+        working-directory: frontend
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            WIN_VER="${GITHUB_REF_NAME#v}"
+          else
+            WIN_VER="$(node -p "require('./package.json').version")"
+          fi
+          echo "WIN_VER=${WIN_VER}" >> "$GITHUB_ENV"
+
       - name: Build lightweight Windows NSIS installer
         working-directory: frontend
         env:
@@ -37,7 +48,20 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          name: "Kantora Windows v${{ env.WIN_VER }}"
+          make_latest: "true"
           fail_on_unmatched_files: true
+          body: |
+            ### Kantora para Windows (v${{ env.WIN_VER }})
+
+            ### Novedades en esta versión
+            - **Pantalla siempre activa al proyectar:** integración nativa con `powerSaveBlocker` (`prevent-display-sleep`) y respaldo `Wake Lock` para evitar que el PC o notebook entre en reposo y corte la señal HDMI mientras la ventana de TV está abierta, suena una canción o estás en pantalla completa.
+            - **Sincronización instantánea Control ↔ TV:** se desactivó el throttling en segundo plano de las ventanas (`backgroundThrottling: false`) y se separó el canal de metadatos del canal de ticks livianos, reduciendo drásticamente el tiempo de respuesta entre el panel de control y la proyección en TV.
+            - **Letras en TV sin parpadeos ni retraso artificial:** se eliminó el desmontaje completo del DOM y los delays escalonados en cada cambio de línea; ahora las transiciones son directas por GPU, los saltos de barra/offset/pausa se reflejan al instante y la TV muestra un indicador discreto cuando está pausada.
+            - **Menor carga de CPU al reproducir:** el cálculo de línea y palabra activa corre a 60 FPS en `requestAnimationFrame` enviando el tick a la TV antes de re-renderizar React, manteniendo toda la interfaz más fluida.
+
+            ### Instalación en Windows
+            - Descarga y ejecuta `Kantora-Setup-${{ env.WIN_VER }}.exe` (Windows 10 / 11 de 64 bits).
+            - En el primer inicio, el asistente automático configura Python 3.12 (`uv`), PyTorch (**CUDA** para GPU NVIDIA o **CPU**), Demucs (`htdemucs`), `faster-whisper`, FFmpeg y Deno sin pasos manuales.
           files: |
             frontend/dist-electron/Kantora-Setup-*.exe

@@ -66,7 +66,13 @@ jobs:
           body: |
             ### Kantora para macOS (v${{ env.MAC_VER }})
 
-            Instaladores oficiales independientes para **todos los Mac**:
+            ### Novedades en esta versión
+            - **Pantalla siempre activa al proyectar:** integración nativa con `powerSaveBlocker` (`prevent-display-sleep`) y respaldo `Wake Lock` para evitar que el Mac entre en reposo y corte la señal HDMI mientras la ventana de TV está abierta, suena una canción o estás en pantalla completa.
+            - **Sincronización instantánea Control ↔ TV:** se desactivó el throttling en segundo plano de las ventanas (`backgroundThrottling: false`) y se separó el canal de metadatos del canal de ticks livianos, reduciendo drásticamente el tiempo de respuesta entre el panel de control y la proyección en TV.
+            - **Letras en TV sin parpadeos ni retraso artificial:** se eliminó el desmontaje completo del DOM y los delays escalonados en cada cambio de línea; ahora las transiciones son directas por GPU, los saltos de barra/offset/pausa se reflejan al instante y la TV muestra un indicador discreto cuando está pausada.
+            - **Menor carga de CPU al reproducir:** el cálculo de línea y palabra activa corre a 60 FPS en `requestAnimationFrame` enviando el tick a la TV antes de re-renderizar React, manteniendo toda la interfaz más fluida.
+
+            ### Instaladores oficiales para macOS
             - **Apple Silicon (M1 / M2 / M3 / M4):** descarga `Kantora-Mac-arm64-${{ env.MAC_VER }}.dmg` (incluye aceleración GPU Apple Metal MPS para Demucs).
             - **Mac Intel (x64):** descarga `Kantora-Mac-x64-${{ env.MAC_VER }}.dmg`.
 

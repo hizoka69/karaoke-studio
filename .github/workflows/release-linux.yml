@@ -72,7 +72,14 @@ jobs:
           body: |
             ### Kantora para Linux (v${{ env.LINUX_VER }})
 
-            Instaladores oficiales independientes para **PCs Linux vírgenes (64-bit / x86_64)** — no necesitas instalar Python, FFmpeg, Deno ni CUDA Toolkit manualmente:
+            ### Novedades en esta versión
+            - **Pantalla siempre activa al proyectar:** integración nativa con `powerSaveBlocker` (`prevent-display-sleep`) y respaldo `Wake Lock` para evitar que el equipo entre en reposo y corte la señal HDMI mientras la ventana de TV está abierta, suena una canción o estás en pantalla completa.
+            - **Sincronización instantánea Control ↔ TV:** se desactivó el throttling en segundo plano de las ventanas (`backgroundThrottling: false`) y se separó el canal de metadatos del canal de ticks livianos, reduciendo drásticamente el tiempo de respuesta entre el panel de control y la proyección en TV.
+            - **Letras en TV sin parpadeos ni retraso artificial:** se eliminó el desmontaje completo del DOM y los delays escalonados en cada cambio de línea; ahora las transiciones son directas por GPU, los saltos de barra/offset/pausa se reflejan al instante y la TV muestra un indicador discreto cuando está pausada.
+            - **Menor carga de CPU al reproducir:** el cálculo de línea y palabra activa corre a 60 FPS en `requestAnimationFrame` enviando el tick a la TV antes de re-renderizar React, manteniendo toda la interfaz más fluida.
+
+            ### Instaladores oficiales para Linux (64-bit / x86_64)
+            No necesitas instalar Python, FFmpeg, Deno ni CUDA Toolkit manualmente:
 
             - **Ubuntu / Debian / Linux Mint / Pop!_OS / Zorin (recomendado):** descarga `Kantora-Linux-x64-${{ env.LINUX_VER }}.deb` e instala con doble clic o:
               ```bash
