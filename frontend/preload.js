@@ -11,11 +11,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openTV: (songData) => ipcRenderer.send('open-tv', songData),
   closeTV: () => ipcRenderer.send('close-tv'),
   syncTV: (state) => ipcRenderer.send('sync-tv', state),
+  syncTVMeta: (meta) => ipcRenderer.send('sync-tv-meta', meta),
+  syncTVTick: (tick) => ipcRenderer.send('sync-tv-tick', tick),
+  tvReady: () => ipcRenderer.send('tv-ready'),
+  setKeepAwake: (active) => ipcRenderer.send('set-keep-awake', Boolean(active)),
   getDisplays: () => ipcRenderer.invoke('get-displays'),
   setWindowMode: (mode) => ipcRenderer.send('set-window-mode', mode),
   quit: () => ipcRenderer.send('quit-app'),
   onSongData: (callback) => subscribe('song-data', callback),
   onSyncState: (callback) => subscribe('sync-state', callback),
+  onTVMeta: (callback) => subscribe('tv-meta', callback),
+  onTVTick: (callback) => subscribe('tv-tick', callback),
   isTV: () => new URLSearchParams(window.location.search).get('tv') === '1',
 
   // Discord Rich Presence

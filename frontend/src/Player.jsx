@@ -436,7 +436,9 @@ export default function Player({
     const start = Math.max(0, activeLine - 2);
     const end = Math.min(lyrics.lines.length - 1, activeLine + 4);
     return lyrics.lines.slice(start, end + 1).map((line, i) => ({
-      ...line, relIndex: start + i - activeLine
+      ...line,
+      lineIndex: start + i,
+      relIndex: start + i - activeLine,
     }));
   };
 
@@ -766,9 +768,9 @@ export default function Player({
           </div>
           <div className="karaoke-lyrics-center">
             {lyrics?.synced && lyrics.lines.length > 0 ? (
-              <div className="karaoke-lines-wrap">
-                {getVisibleLines().map((line, i) => (
-                  <div key={i} className={`karaoke-line ${line.relIndex === 0 ? "karaoke-line-active" : line.relIndex < 0 ? "karaoke-line-past" : "karaoke-line-future"}`} style={{ "--dist": Math.abs(line.relIndex) }}>
+              <div className="karaoke-lines-wrap tv-lines-wrap">
+                {getVisibleLines().map((line) => (
+                  <div key={line.lineIndex} className={`karaoke-line tv-karaoke-line ${line.relIndex === 0 ? "karaoke-line-active" : line.relIndex < 0 ? "karaoke-line-past" : "karaoke-line-future"}`} style={{ "--dist": Math.abs(line.relIndex) }}>
                     {renderLineContent(line, line.relIndex === 0)}
                   </div>
                 ))}

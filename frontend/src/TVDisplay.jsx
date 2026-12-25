@@ -1,19 +1,74 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Icon from "./Icons";
 
 export default function TVDisplay() {
   const [state, setState] = useState(null);
   const [showNext, setShowNext] = useState(false);
+  const wakeLockRef = useRef(null);
 
   useEffect(() => {
     if (!window.electronAPI) return;
-    const unsubSong = window.electronAPI.onSongData(songData => setState(songData));
-    const unsubSync = window.electronAPI.onSyncState(syncedState => {
-      setState(prev => prev ? { ...prev, ...syncedState } : syncedState);
+    const unsubSong = window.electronAPI.onSongData?.((songData) => setState(songData));
+    const unsubSync = window.electronAPI.onSyncState?.((syncedState) => {
+      setState((prev) => (prev ? { ...prev, ...syncedState } : syncedState));
     });
+    const unsubMeta = window.electronAPI.onTVMeta?.((meta) => {
+      setState((prev) => ({
+        activeLine: prev?.activeLine ?? -1,
+        activeWord: prev?.activeWord ?? -1,
+        playing: prev?.playing ?? false,
+        ...meta,
+      }));
+    });
+    const unsubTick = window.electronAPI.onTVTick?.((tick) => {
+      setState((prev) => {
+        if (!prev) return tick;
+        if (
+          prev.activeLine === tick.activeLine &&
+          prev.activeWord === tick.activeWord &&
+          prev.playing === tick.playing
+        ) {
+          return prev;
+        }
+        return { ...prev, ...tick };
+      });
+    });
+
+    // Signal main process that listeners are mounted so initial state arrives with zero race
+    window.electronAPI.tvReady?.();
+
     return () => {
       unsubSong?.();
       unsubSync?.();
+      unsubMeta?.();
+      unsubTick?.();
+    };
+  }, []);
+
+  // Browser Screen Wake Lock fallback (Electron also holds native powerSaveBlocker)
+  useEffect(() => {
+    let active = true;
+    const acquireWakeLock = async () => {
+      if (!active || !("wakeLock" in navigator)) return;
+      try {
+        if (wakeLockRef.current && !wakeLockRef.current.released) return;
+        wakeLockRef.current = await navigator.wakeLock.request("screen");
+      } catch {}
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") acquireWakeLock();
+    };
+
+    acquireWakeLock();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
     };
   }, []);
 
@@ -25,7 +80,7 @@ export default function TVDisplay() {
     return () => clearTimeout(timer);
   }, [state?.nextSong?.video_id]);
 
-  const { activeLine, activeWord = -1, lines, song, singerName, nextSong, venueName } = state || {};
+  const { activeLine = -1, activeWord = -1, playing = false, lines, song, singerName, nextSong, venueName } = state || {};
   const watermarkText = venueName?.trim() || "KANTORA BY HIZOKA";
 
   const getVisibleLines = () => {
@@ -33,7 +88,9 @@ export default function TVDisplay() {
     const start = Math.max(0, activeLine - 1);
     const end = Math.min(lines.length - 1, activeLine + 3);
     return lines.slice(start, end + 1).map((line, i) => ({
-      ...line, relIndex: start + i - activeLine
+      ...line,
+      lineIndex: start + i,
+      relIndex: start + i - activeLine,
     }));
   };
 
@@ -83,18 +140,15 @@ export default function TVDisplay() {
 
       <div className="tv-lyrics">
         {lines?.length > 0 ? (
-          <div className="karaoke-lines-wrap" key={activeLine}>
-            {getVisibleLines().map((line, i) => (
+          <div className="karaoke-lines-wrap tv-lines-wrap">
+            {getVisibleLines().map((line) => (
               <div
-                key={`${activeLine}-${i}`}
+                key={line.lineIndex}
                 className={`karaoke-line tv-karaoke-line ${
                   line.relIndex === 0 ? "karaoke-line-active" :
                   line.relIndex < 0 ? "karaoke-line-past" : "karaoke-line-future"
                 }`}
-                style={{
-                  "--dist": Math.abs(line.relIndex),
-                  "--delay": `${i * 0.06}s`
-                }}
+                style={{ "--dist": Math.abs(line.relIndex) }}
               >
                 {renderLineText(line, line.relIndex === 0)}
               </div>
@@ -123,7 +177,10 @@ export default function TVDisplay() {
       )}
 
       <div className="tv-footer">
-        <span className="tv-song-title">{announcement}</span>
+        <span className="tv-song-title">
+          {announcement}
+          {!playing && <span className="tv-paused-badge">PAUSADO</span>}
+        </span>
         <span className="tv-watermark">{watermarkText}</span>
       </div>
     </div>

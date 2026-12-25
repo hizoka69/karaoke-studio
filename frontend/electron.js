@@ -1,8 +1,12 @@
-const { app, BrowserWindow, shell, session, ipcMain, screen } = require('electron')
+const { app, BrowserWindow, shell, session, ipcMain, screen, powerSaveBlocker } = require('electron')
 const { spawn, execSync } = require('child_process')
 const http = require('http')
 const path = require('path')
 const fs = require('fs')
+
+// Prevent Chromium from throttling unfocused/secondary windows (critical for Control <-> TV HDMI sync)
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-background-timer-throttling')
 
 const {
   getRuntimeLayout,
@@ -22,7 +26,41 @@ let tvWindow
 let backendProcess
 let frontendServer
 let setupInProgress = false
+let powerBlockerId = null
+let rendererKeepAwake = false
+let latestTVMeta = null
+let latestTVTick = null
 const discordRpc = new KantoraDiscordRPC()
+
+function updatePowerSaveBlocker() {
+  const tvOpen = Boolean(tvWindow && !tvWindow.isDestroyed())
+  const shouldKeepAwake = tvOpen || rendererKeepAwake
+
+  if (shouldKeepAwake) {
+    if (powerBlockerId === null || !powerSaveBlocker.isStarted(powerBlockerId)) {
+      powerBlockerId = powerSaveBlocker.start('prevent-display-sleep')
+      console.log('[Power] Display sleep prevented (id:', powerBlockerId, ')')
+    }
+  } else if (powerBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(powerBlockerId)) {
+      powerSaveBlocker.stop(powerBlockerId)
+      console.log('[Power] Display sleep blocker released')
+    }
+    powerBlockerId = null
+  }
+}
+
+function stopPowerSaveBlocker() {
+  rendererKeepAwake = false
+  if (powerBlockerId !== null) {
+    try {
+      if (powerSaveBlocker.isStarted(powerBlockerId)) {
+        powerSaveBlocker.stop(powerBlockerId)
+      }
+    } catch {}
+    powerBlockerId = null
+  }
+}
 
 // Preserve existing Karaoke Studio runtime/cache on upgrades so users don't re-download models
 try {
@@ -336,6 +374,7 @@ function createWindow(showSetup = false) {
       contextIsolation: true,
       webSecurity: false,
       allowRunningInsecureContent: true,
+      backgroundThrottling: false,
       preload: getPreloadPath(),
     },
     autoHideMenuBar: true,
@@ -456,15 +495,50 @@ ipcMain.handle('update-yt-dlp', async () => {
   }
 })
 
+// ─── IPC: Power / Keep Awake ────────────────
+ipcMain.on('set-keep-awake', (_, active) => {
+  rendererKeepAwake = Boolean(active)
+  updatePowerSaveBlocker()
+})
+
 // ─── IPC: TV ─────────────────────────────────
+function cacheTVSnapshot(songData) {
+  if (!songData) return
+  latestTVMeta = {
+    song: songData.song ?? null,
+    lines: songData.lines || [],
+    singerName: songData.singerName || '',
+    nextSong: songData.nextSong || null,
+    venueName: songData.venueName || '',
+  }
+  latestTVTick = {
+    activeLine: typeof songData.activeLine === 'number' ? songData.activeLine : -1,
+    activeWord: typeof songData.activeWord === 'number' ? songData.activeWord : -1,
+    playing: Boolean(songData.playing),
+  }
+}
+
+function pushCachedStateToTV() {
+  if (!tvWindow || tvWindow.isDestroyed()) return
+  if (latestTVMeta) {
+    tvWindow.webContents.send('tv-meta', latestTVMeta)
+  }
+  if (latestTVTick) {
+    tvWindow.webContents.send('tv-tick', latestTVTick)
+  }
+}
+
 ipcMain.on('open-tv', (event, songData) => {
   const displays = screen.getAllDisplays()
   const externalDisplay = displays.find((d) => d.id !== screen.getPrimaryDisplay().id)
   const target = externalDisplay || screen.getPrimaryDisplay()
 
+  cacheTVSnapshot(songData)
+
   if (tvWindow && !tvWindow.isDestroyed()) {
-    tvWindow.focus()
-    tvWindow.webContents.send('song-data', songData)
+    tvWindow.show()
+    pushCachedStateToTV()
+    updatePowerSaveBlocker()
     return
   }
 
@@ -482,22 +556,45 @@ ipcMain.on('open-tv', (event, songData) => {
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: false,
+      backgroundThrottling: false,
       preload: getPreloadPath(),
     },
     autoHideMenuBar: true,
     frame: false,
   })
 
+  updatePowerSaveBlocker()
+
   tvWindow.loadFile(indexHtml, { query: { tv: '1' } })
   tvWindow.webContents.once('did-finish-load', () => {
-    if (tvWindow && !tvWindow.isDestroyed()) {
-      tvWindow.webContents.send('song-data', songData)
-    }
+    pushCachedStateToTV()
   })
-  tvWindow.on('closed', () => { tvWindow = null })
+  tvWindow.on('closed', () => {
+    tvWindow = null
+    updatePowerSaveBlocker()
+  })
+})
+
+ipcMain.on('tv-ready', () => {
+  pushCachedStateToTV()
+})
+
+ipcMain.on('sync-tv-meta', (event, meta) => {
+  latestTVMeta = meta
+  if (tvWindow && !tvWindow.isDestroyed()) {
+    tvWindow.webContents.send('tv-meta', meta)
+  }
+})
+
+ipcMain.on('sync-tv-tick', (event, tick) => {
+  latestTVTick = tick
+  if (tvWindow && !tvWindow.isDestroyed()) {
+    tvWindow.webContents.send('tv-tick', tick)
+  }
 })
 
 ipcMain.on('sync-tv', (event, state) => {
+  cacheTVSnapshot(state)
   if (tvWindow && !tvWindow.isDestroyed()) {
     tvWindow.webContents.send('sync-state', state)
   }
@@ -508,6 +605,7 @@ ipcMain.on('close-tv', () => {
     tvWindow.close()
     tvWindow = null
   }
+  updatePowerSaveBlocker()
 })
 
 ipcMain.on('set-window-mode', (event, mode) => {
@@ -542,6 +640,7 @@ ipcMain.on('discord-set-enabled', (event, enabled) => {
 })
 
 ipcMain.on('quit-app', () => {
+  stopPowerSaveBlocker()
   discordRpc.destroy()
   stopBackend()
   if (frontendServer) {
@@ -585,6 +684,7 @@ if (gotSingleInstanceLock) {
 }
 
 app.on('before-quit', () => {
+  stopPowerSaveBlocker()
   discordRpc.destroy()
   stopBackend()
   if (frontendServer) {

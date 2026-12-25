@@ -718,9 +718,19 @@ body {
   to { opacity: calc(1 - var(--dist) * 0.3); transform: scale(calc(1 - var(--dist) * 0.07)); }
 }
 
-/* TV specific - larger and smoother */
+/* TV & Fullscreen Karaoke - instant, zero-blanking GPU transitions */
+.tv-lines-wrap {
+  animation: none;
+}
+
 .tv-karaoke-line {
   will-change: opacity, transform;
+  animation: none;
+  transition: opacity 0.12s ease-out, transform 0.12s ease-out, color 0.1s ease-out;
+}
+
+.tv-karaoke-line.karaoke-line-active {
+  animation: pulse-glow 2s ease-in-out infinite !important;
 }
 
 .karaoke-line-active {
@@ -1178,6 +1188,21 @@ body {
   font-size: 1.4rem;
   letter-spacing: 3px;
   color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tv-paused-badge {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 228, 77, 0.16);
+  border: 1px solid rgba(255, 228, 77, 0.45);
+  color: var(--accent3);
 }
 
 .tv-song-artist {
@@ -2219,7 +2244,7 @@ body {
 /* ─── Word-by-word Karaoke Highlighting ──────── */
 .karaoke-word {
   display: inline;
-  transition: color 0.1s ease, text-shadow 0.1s ease, opacity 0.1s ease;
+  transition: color 0.05s linear, text-shadow 0.05s linear, opacity 0.05s linear;
 }
 
 .word-past {

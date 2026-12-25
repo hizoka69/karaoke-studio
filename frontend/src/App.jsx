@@ -30,12 +30,70 @@ function saveOffset(videoId, offset) {
   } catch {}
 }
 
+function computeActiveLyricPosition(lyricsObj, timeSec, offsetSec, prevLine = -1) {
+  if (!lyricsObj?.synced || !lyricsObj.lines?.length) {
+    return { line: -1, word: -1 };
+  }
+  const lines = lyricsObj.lines;
+  const timeMs = (timeSec + offsetSec) * 1000;
+  let newActive = -1;
+
+  // Fast O(1) path during normal sequential playback
+  if (
+    prevLine >= 0 &&
+    prevLine < lines.length &&
+    lines[prevLine].time !== null &&
+    timeMs >= lines[prevLine].time
+  ) {
+    let nextIdx = prevLine + 1;
+    while (nextIdx < lines.length && lines[nextIdx].time === null) nextIdx++;
+    if (nextIdx >= lines.length || timeMs < lines[nextIdx].time) {
+      newActive = prevLine;
+    } else {
+      let afterNext = nextIdx + 1;
+      while (afterNext < lines.length && lines[afterNext].time === null) afterNext++;
+      if (afterNext >= lines.length || timeMs < lines[afterNext].time) {
+        newActive = nextIdx;
+      }
+    }
+  }
+
+  if (newActive === -1) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].time !== null && timeMs >= lines[i].time) {
+        newActive = i;
+        break;
+      }
+    }
+  }
+
+  let newWord = -1;
+  if (newActive >= 0 && lines[newActive]?.words?.length) {
+    const words = lines[newActive].words;
+    for (let w = words.length - 1; w >= 0; w--) {
+      if (timeMs >= words[w].start) {
+        newWord = w;
+        break;
+      }
+    }
+  }
+
+  return { line: newActive, word: newWord };
+}
+
 export default function App() {
   const audioRef = useRef(null);
   const vocalsAudioRef = useRef(null);
   const currentVideoIdRef = useRef(null);
   const karaokePollRef = useRef(null);
   const canplayHandlerRef = useRef(null);
+  const lyricsRef = useRef(null);
+  const lyricsOffsetRef = useRef(0);
+  const activeLineRef = useRef(-1);
+  const activeWordRef = useRef(-1);
+  const playingRef = useRef(false);
+  const lastUiTimeRef = useRef(0);
+  const lastQueueSigRef = useRef("");
 
   const [currentSong, setCurrentSong] = useState(null);
   const [view, setView] = useState("search");
@@ -68,6 +126,45 @@ export default function App() {
   const [settings, setSettings] = useState(loadSettings());
   const [karaokeReady, setKaraokeReady] = useState(null); // { videoId, file, vocals }
   const [updateBanner, setUpdateBanner] = useState(null); // { latestVersion, downloadUrl, releaseUrl }
+
+  lyricsRef.current = lyrics;
+  lyricsOffsetRef.current = lyricsOffset;
+  playingRef.current = playing;
+
+  const pushTVTick = (line, word, isPlaying) => {
+    window.electronAPI?.syncTVTick?.({
+      activeLine: line,
+      activeWord: word,
+      playing: Boolean(isPlaying),
+    });
+  };
+
+  const syncLyricPosition = (
+    timeSec,
+    { forceTick = false, overrideLyrics, overrideOffset, overridePlaying } = {}
+  ) => {
+    const targetLyrics = overrideLyrics !== undefined ? overrideLyrics : lyricsRef.current;
+    const targetOffset = overrideOffset !== undefined ? overrideOffset : lyricsOffsetRef.current;
+    const targetPlaying = overridePlaying !== undefined ? overridePlaying : playingRef.current;
+
+    const { line, word } = computeActiveLyricPosition(
+      targetLyrics,
+      timeSec,
+      targetOffset,
+      activeLineRef.current
+    );
+
+    const changed = line !== activeLineRef.current || word !== activeWordRef.current;
+    if (changed || forceTick) {
+      activeLineRef.current = line;
+      activeWordRef.current = word;
+      pushTVTick(line, word, targetPlaying);
+    }
+    if (changed) {
+      setActiveLine(line);
+      setActiveWord(word);
+    }
+  };
 
   const clearKaraokePoll = () => {
     if (karaokePollRef.current) {
@@ -181,16 +278,22 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isSetup]);
 
-  // 60 FPS smooth playhead loop + vocal guide drift correction
+  // 60 FPS smooth playhead loop: computes & pushes TV ticks directly before React renders,
+  // and throttles progress-slider state updates to ~10 Hz to keep control UI ultra-responsive.
   useEffect(() => {
     if (!playing) return;
     let rafId = null;
 
-    const tick = () => {
+    const tick = (now) => {
       const main = audioRef.current;
       if (main) {
         const t = main.currentTime;
-        setCurrentTime(t);
+        syncLyricPosition(t);
+
+        if (now - lastUiTimeRef.current >= 100) {
+          lastUiTimeRef.current = now;
+          setCurrentTime(t);
+        }
 
         const vocals = vocalsAudioRef.current;
         if (vocals && vocals.src && vocalGuideVolume > 0 && !vocals.paused) {
@@ -207,6 +310,16 @@ export default function App() {
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [playing, vocalGuideVolume]);
+
+  // Keep display awake while playing or in fullscreen karaoke mode (TV window also enforces this in Electron)
+  useEffect(() => {
+    if (isSetup || isTV) return;
+    const shouldStayAwake = playing || isFullscreen;
+    window.electronAPI?.setKeepAwake?.(shouldStayAwake);
+    return () => {
+      window.electronAPI?.setKeepAwake?.(false);
+    };
+  }, [isSetup, isTV, playing, isFullscreen]);
 
   // Sync Discord Rich Presence enable flag
   useEffect(() => {
@@ -254,13 +367,24 @@ export default function App() {
       const res = await fetch(`${API}/queue`);
       if (!res.ok) return;
       const data = await res.json();
-      setQueue(data.queue || []);
+      const nextQueue = data.queue || [];
+      const sig = JSON.stringify(nextQueue);
+      if (sig !== lastQueueSigRef.current) {
+        lastQueueSigRef.current = sig;
+        setQueue(nextQueue);
+      }
     } catch {}
   };
 
   const handleAudioPlay = () => {
+    playingRef.current = true;
     setPlaying(true);
     const main = audioRef.current;
+    if (main) {
+      syncLyricPosition(main.currentTime, { forceTick: true, overridePlaying: true });
+    } else {
+      pushTVTick(activeLineRef.current, activeWordRef.current, true);
+    }
     const vocals = vocalsAudioRef.current;
     if (vocals && vocals.src && vocalGuideVolume > 0 && main) {
       vocals.currentTime = main.currentTime;
@@ -270,14 +394,21 @@ export default function App() {
   };
 
   const handleAudioPause = () => {
+    playingRef.current = false;
     setPlaying(false);
+    if (audioRef.current) {
+      setCurrentTime(audioRef.current.currentTime);
+    }
+    pushTVTick(activeLineRef.current, activeWordRef.current, false);
     if (vocalsAudioRef.current) {
       vocalsAudioRef.current.pause();
     }
   };
 
   const handleEnded = () => {
+    playingRef.current = false;
     setPlaying(false);
+    pushTVTick(activeLineRef.current, activeWordRef.current, false);
     if (vocalsAudioRef.current) {
       vocalsAudioRef.current.pause();
     }
@@ -299,55 +430,54 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [countdown]);
 
-  // Compute active line and active word using lyricsOffset
+  // Re-sync active line/word immediately whenever lyrics or lyricsOffset change
   useEffect(() => {
-    if (!lyrics?.synced || !lyrics.lines?.length) {
-      setActiveLine(-1);
-      setActiveWord(-1);
-      return;
-    }
-    const timeMs = (currentTime + lyricsOffset) * 1000;
-    let newActive = -1;
-    for (let i = lyrics.lines.length - 1; i >= 0; i--) {
-      if (lyrics.lines[i].time !== null && timeMs >= lyrics.lines[i].time) {
-        newActive = i;
-        break;
-      }
-    }
-    setActiveLine(newActive);
+    syncLyricPosition(audioRef.current?.currentTime || 0, {
+      forceTick: true,
+      overrideLyrics: lyrics,
+      overrideOffset: lyricsOffset,
+    });
+  }, [lyrics, lyricsOffset]);
 
-    if (newActive >= 0 && lyrics.lines[newActive]?.words?.length) {
-      const words = lyrics.lines[newActive].words;
-      let newWord = -1;
-      for (let w = words.length - 1; w >= 0; w--) {
-        if (timeMs >= words[w].start) {
-          newWord = w;
-          break;
-        }
-      }
-      setActiveWord(newWord);
-    } else {
-      setActiveWord(-1);
-    }
-  }, [currentTime, lyrics, lyricsOffset]);
+  // Send heavy TV metadata ONLY when song, lyrics, singer, next song, or venue actually change
+  // (never on every word/line tick)
+  const nextQueueSong = queue[0] || null;
+  const nextQueueSongKey = nextQueueSong
+    ? `${nextQueueSong.id || nextQueueSong.video_id || ""}|${nextQueueSong.singer || ""}`
+    : "";
 
   useEffect(() => {
     if (!window.electronAPI || !currentSong) return;
-    window.electronAPI.syncTV({
-      activeLine,
-      activeWord,
-      lines: lyrics?.lines || [],
-      song: currentSong,
-      playing,
-      singerName,
-      nextSong: queue[0] || null,
-      venueName: settings.venueName || "",
-    });
-  }, [activeLine, activeWord, playing, singerName, queue, lyrics, currentSong, settings.venueName]);
+    if (window.electronAPI.syncTVMeta) {
+      window.electronAPI.syncTVMeta({
+        lines: lyrics?.lines || [],
+        song: currentSong,
+        singerName,
+        nextSong: nextQueueSong,
+        venueName: settings.venueName || "",
+      });
+    } else {
+      window.electronAPI.syncTV?.({
+        activeLine: activeLineRef.current,
+        activeWord: activeWordRef.current,
+        lines: lyrics?.lines || [],
+        song: currentSong,
+        playing: playingRef.current,
+        singerName,
+        nextSong: nextQueueSong,
+        venueName: settings.venueName || "",
+      });
+    }
+  }, [currentSong, lyrics, singerName, nextQueueSongKey, settings.venueName]);
 
   const handleLyricsOffsetChange = (newOffset) => {
     const clamped = Math.max(-15, Math.min(15, newOffset));
+    lyricsOffsetRef.current = clamped;
     setLyricsOffset(clamped);
+    syncLyricPosition(audioRef.current?.currentTime || 0, {
+      forceTick: true,
+      overrideOffset: clamped,
+    });
     if (currentSong?.video_id) {
       saveOffset(currentSong.video_id, clamped);
     }
@@ -361,13 +491,20 @@ export default function App() {
     setKaraokeReady(null);
 
     currentVideoIdRef.current = song.video_id;
+    activeLineRef.current = -1;
+    activeWordRef.current = -1;
+    playingRef.current = false;
+    lyricsRef.current = null;
+    const savedOff = loadSavedOffset(song.video_id);
+    lyricsOffsetRef.current = savedOff;
     setCurrentSong(song);
     setSingerName("");
     setActiveLine(-1);
     setActiveWord(-1);
-    setLyricsOffset(loadSavedOffset(song.video_id));
+    setLyricsOffset(savedOff);
     setLyrics(null);
     setView("player");
+    pushTVTick(-1, -1, false);
 
     if (audioRef.current) {
       audioRef.current.pause();
@@ -408,13 +545,20 @@ export default function App() {
       const preparedSong = { ...item, filename: audioFile };
 
       currentVideoIdRef.current = preparedSong.video_id;
+      activeLineRef.current = -1;
+      activeWordRef.current = -1;
+      playingRef.current = false;
+      lyricsRef.current = null;
+      const savedOff = loadSavedOffset(preparedSong.video_id);
+      lyricsOffsetRef.current = savedOff;
       setCurrentSong(preparedSong);
       setSingerName(preparedSong.singer || "");
       setActiveLine(-1);
       setActiveWord(-1);
-      setLyricsOffset(loadSavedOffset(preparedSong.video_id));
+      setLyricsOffset(savedOff);
       setLyrics(null);
       setView("player");
+      pushTVTick(-1, -1, false);
 
       if (preparedSong.withKaraoke) {
         const targetVideoId = preparedSong.video_id;
@@ -513,7 +657,9 @@ export default function App() {
   const handleSeek = (val) => {
     if (audioRef.current) {
       audioRef.current.currentTime = val;
+      lastUiTimeRef.current = performance.now();
       setCurrentTime(val);
+      syncLyricPosition(val, { forceTick: true });
     }
     if (vocalsAudioRef.current && vocalsAudioRef.current.src) {
       vocalsAudioRef.current.currentTime = val;
@@ -532,7 +678,9 @@ export default function App() {
     <div className="app">
       <audio
         ref={audioRef}
-        onTimeUpdate={e => setCurrentTime(e.target.currentTime)}
+        onTimeUpdate={e => {
+          if (!playingRef.current) setCurrentTime(e.target.currentTime);
+        }}
         onDurationChange={e => setDuration(e.target.duration)}
         onPlay={handleAudioPlay}
         onPause={handleAudioPause}
